@@ -14,6 +14,7 @@ import { ContentWarning } from 'mastodon/components/content_warning';
 import { FilterWarning } from 'mastodon/components/filter_warning';
 import { Icon }  from 'mastodon/components/icon';
 import { PictureInPicturePlaceholder } from 'mastodon/components/picture_in_picture_placeholder';
+import { ExpandedHashtagTimelineContext } from 'mastodon/hashtag_timeline';
 import { withOptionalRouter, WithOptionalRouterPropTypes } from 'mastodon/utils/react_router';
 
 import Card from '../features/status/components/card';
@@ -378,6 +379,14 @@ class Status extends ImmutablePureComponent {
   };
 
   render () {
+    return (
+      <ExpandedHashtagTimelineContext.Consumer>
+        {this.renderStatus}
+      </ExpandedHashtagTimelineContext.Consumer>
+    );
+  }
+
+  renderStatus = (expandContent) => {
     const {
       intl,
       hidden,
@@ -459,7 +468,7 @@ class Status extends ImmutablePureComponent {
       );
     }
 
-    const expanded = (!matchedFilters || this.state.showDespiteFilter) && (!status.get('hidden') || status.get('spoiler_text').length === 0);
+    const normallyExpanded = (!matchedFilters || this.state.showDespiteFilter) && (!status.get('hidden') || status.get('spoiler_text').length === 0);
 
     if (hidden) {
       return (
@@ -467,7 +476,7 @@ class Status extends ImmutablePureComponent {
           <div ref={this.handleRef} className={classNames('status__wrapper', { focusable: !this.props.muted })} tabIndex={unfocusable ? null : 0}>
             <span>{status.getIn(['account', 'display_name']) || status.getIn(['account', 'username'])}</span>
             {status.get('spoiler_text').length > 0 && (<span>{status.get('spoiler_text')}</span>)}
-            {expanded && <span>{status.get('content')}</span>}
+            {normallyExpanded && <span>{status.get('content')}</span>}
           </div>
         </Hotkeys>
       );
@@ -577,6 +586,7 @@ class Status extends ImmutablePureComponent {
     }
 
     const {statusContentProps, hashtagBar} = getHashtagBarForStatus(status);
+    const expanded = expandContent || normallyExpanded;
 
     const header = this.props.headerRenderFn
       ? this.props.headerRenderFn({ status, account, avatarSize, messages, onHeaderClick: this.handleHeaderClick, featured })
@@ -641,7 +651,7 @@ class Status extends ImmutablePureComponent {
         </div>
       </Hotkeys>
     );
-  }
+  };
 
 }
 

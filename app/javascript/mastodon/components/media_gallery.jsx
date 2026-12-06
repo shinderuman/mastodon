@@ -15,6 +15,7 @@ import { Blurhash } from 'mastodon/components/blurhash';
 import { SpoilerButton } from 'mastodon/components/spoiler_button';
 import { formatTime } from 'mastodon/features/video';
 
+import { ExpandedHashtagTimelineContext } from '../hashtag_timeline';
 import { autoPlayGif, displayMedia, useBlurhash } from '../initial_state';
 
 class Item extends PureComponent {
@@ -206,6 +207,7 @@ class Item extends PureComponent {
             {badges}
           </div>
         )}
+        <div />
       </div>
     );
   }
@@ -213,6 +215,8 @@ class Item extends PureComponent {
 }
 
 class MediaGallery extends PureComponent {
+
+  static contextType = ExpandedHashtagTimelineContext;
 
   static propTypes = {
     sensitive: PropTypes.bool,
@@ -298,23 +302,21 @@ class MediaGallery extends PureComponent {
 
   render () {
     const { media, lang, sensitive, defaultWidth, autoplay, matchedFilters } = this.props;
-    const { visible } = this.state;
+    const expandMedia = this.context;
+    const visible = expandMedia || this.state.visible;
     const width = this.state.width || defaultWidth;
 
     let children;
 
-    const style = {};
-
-    if (this.isFullSizeEligible()) {
-      style.aspectRatio = `${this.props.media.getIn([0, 'meta', 'small', 'aspect'])}`;
-    } else {
-      style.aspectRatio = '3 / 2';
-    }
+    const fullSize = this.isFullSizeEligible();
+    const style = expandMedia ? { display: 'block' } : {
+      aspectRatio: fullSize ? `${media.getIn([0, 'meta', 'small', 'aspect'])}` : '3 / 2',
+    };
 
     const size     = media.size;
     const uncached = media.every(attachment => attachment.get('type') === 'unknown');
 
-    if (this.isFullSizeEligible()) {
+    if (fullSize) {
       children = <Item standalone autoplay={autoplay} onClick={this.handleClick} attachment={media.get(0)} lang={lang} displayWidth={width} visible={visible} />;
     } else {
       children = media.map((attachment, i) => <Item key={attachment.get('id')} autoplay={autoplay} onClick={this.handleClick} attachment={attachment} index={i} lang={lang} size={size} displayWidth={width} visible={visible || uncached} />);
@@ -324,13 +326,14 @@ class MediaGallery extends PureComponent {
       <div className={`media-gallery media-gallery--layout-${size}`} style={style} ref={this.handleRef}>
         {children}
 
-        {(!visible || uncached) && <SpoilerButton uncached={uncached} sensitive={sensitive} onClick={this.handleOpen} matchedFilters={matchedFilters} />}
+        {(!visible || uncached) && <SpoilerButton uncached={uncached} sensitive={!expandMedia && sensitive} onClick={this.handleOpen} matchedFilters={matchedFilters} />}
 
         {(visible && !uncached) && (
           <div className='media-gallery__actions'>
             <button className='media-gallery__actions__pill' onClick={this.handleOpen}><FormattedMessage id='media_gallery.hide' defaultMessage='Hide' /></button>
           </div>
         )}
+        <div />
       </div>
     );
   }

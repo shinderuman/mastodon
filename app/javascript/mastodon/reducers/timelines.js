@@ -27,6 +27,7 @@ import {
   isNonStatusId,
 } from '../actions/timelines_typed';
 import { compareId } from '../compare_id';
+import { expandedHashtagTimeline } from '../hashtag_timeline';
 
 /** @type {ImmutableMap<string, typeof initialTimeline>} */
 const initialState = ImmutableMap();
@@ -128,12 +129,15 @@ const updateTimeline = (state, timeline, status, usePendingItems) => {
     return state;
   }
 
-  let newIds = ids;
+  const expandedHashtagKey = `hashtag:${expandedHashtagTimeline.tag}`;
+  const isExpandedHashtag = timeline === expandedHashtagKey || timeline === `${expandedHashtagKey}:local`;
+  const retentionLimit = isExpandedHashtag ? expandedHashtagTimeline.retentionLimit : 40;
+  const retainedAfterTrim = isExpandedHashtag ? expandedHashtagTimeline.retainedAfterTrim : 20;
+  const retainedIds = top && ids.size > retentionLimit ? ids.take(retainedAfterTrim) : ids;
 
   return state.update(timeline, initialTimeline, map => map.withMutations(mMap => {
     if (!top) mMap.set('unread', unread + 1);
-    if (top && ids.size > 40) newIds = newIds.take(20);
-    mMap.set('items', newIds.unshift(status.get('id')));
+    mMap.set('items', retainedIds.unshift(status.get('id')));
   }));
 };
 

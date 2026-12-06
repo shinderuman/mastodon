@@ -15,6 +15,7 @@ import { connectHashtagStream } from 'mastodon/actions/streaming';
 import { expandHashtagTimeline, clearTimeline } from 'mastodon/actions/timelines';
 import Column from 'mastodon/components/column';
 import ColumnHeader from 'mastodon/components/column_header';
+import { expandedHashtagTimeline, ExpandedHashtagTimelineContext } from 'mastodon/hashtag_timeline';
 import { identityContextPropShape, withIdentity } from 'mastodon/identity_context';
 import { remoteTopicFeedAccess, me, localTopicFeedAccess } from 'mastodon/initial_state';
 
@@ -189,29 +190,31 @@ class HashtagTimeline extends PureComponent {
           {columnId && <ColumnSettingsContainer columnId={columnId} />}
         </ColumnHeader>
 
-        <StatusListContainer
-          prepend={pinned ? null : <HashtagHeader tagId={id} />}
-          alwaysPrepend
-          trackScroll={!pinned}
-          scrollKey={`hashtag_timeline-${columnId}`}
-          timelineId={`hashtag:${id}${local ? ':local' : ''}`}
-          onLoadMore={this.handleLoadMore}
-          initialLoadingState={hasFeedAccess}
-          emptyMessage={
-            hasFeedAccess ? (
-              <FormattedMessage
-                id='empty_column.hashtag'
-                defaultMessage='There is nothing in this hashtag yet.'
-              />
-            ) : (
-              <FormattedMessage
-                id='error.no_hashtag_feed_access'
-                defaultMessage='Join or log in to view and follow this hashtag.'
-              />
-            )
-          }
-          bindToDocument={!multiColumn}
-        />
+        <ExpandedHashtagTimelineContext.Provider value={id === expandedHashtagTimeline.tag}>
+          <StatusListContainer
+            prepend={pinned ? null : <HashtagHeader tagId={id} />}
+            alwaysPrepend
+            trackScroll={!pinned}
+            scrollKey={`hashtag_timeline-${columnId}`}
+            timelineId={`hashtag:${id}${local ? ':local' : ''}`}
+            onLoadMore={this.handleLoadMore}
+            initialLoadingState={hasFeedAccess}
+            emptyMessage={
+              hasFeedAccess ? (
+                <FormattedMessage
+                  id='empty_column.hashtag'
+                  defaultMessage='There is nothing in this hashtag yet.'
+                />
+              ) : (
+                <FormattedMessage
+                  id='error.no_hashtag_feed_access'
+                  defaultMessage='Join or log in to view and follow this hashtag.'
+                />
+              )
+            }
+            bindToDocument={!multiColumn}
+          />
+        </ExpandedHashtagTimelineContext.Provider>
 
         <Helmet>
           <title>#{id}</title>

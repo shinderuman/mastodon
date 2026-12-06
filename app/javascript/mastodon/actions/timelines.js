@@ -2,6 +2,7 @@ import { Map as ImmutableMap, List as ImmutableList } from 'immutable';
 
 import api, { getLinks } from 'mastodon/api';
 import { compareId } from 'mastodon/compare_id';
+import { expandedHashtagTimeline, mediaOnlyHashtags } from 'mastodon/hashtag_timeline';
 import { usePendingItems as preferPendingItems } from 'mastodon/initial_state';
 
 import { importFetchedStatus, importFetchedStatuses } from './importer';
@@ -168,6 +169,8 @@ export const expandHashtagTimeline         = (hashtag, { maxId, tags, local } = 
     all:    parseTags(tags, 'all'),
     none:   parseTags(tags, 'none'),
     local:  local,
+    ...(hashtag === expandedHashtagTimeline.tag && { limit: expandedHashtagTimeline.pageSize }),
+    ...(mediaOnlyHashtags.includes(hashtag) && { only_media: true }),
   });
 };
 

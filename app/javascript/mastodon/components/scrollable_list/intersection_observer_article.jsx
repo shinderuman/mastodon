@@ -3,12 +3,15 @@ import { cloneElement, Component } from 'react';
 
 import getRectFromEntry from '../../features/ui/util/get_rect_from_entry';
 import scheduleIdleTask from '../../features/ui/util/schedule_idle_task';
+import { ExpandedHashtagTimelineContext } from '../../hashtag_timeline';
 import { Article } from './components';
 
 // Diff these props in the "unrendered" state
 const updateOnPropsForUnrendered = ['id', 'index', 'listLength', 'cachedHeight'];
 
 export default class IntersectionObserverArticle extends Component {
+
+  static contextType = ExpandedHashtagTimelineContext;
 
   static propTypes = {
     intersectionObserverWrapper: PropTypes.object.isRequired,
@@ -25,10 +28,14 @@ export default class IntersectionObserverArticle extends Component {
     isHidden: false, // set to true in requestIdleCallback to trigger un-render
   };
 
-  shouldComponentUpdate (nextProps, nextState) {
-    const isUnrendered = !this.state.isIntersecting && (this.state.isHidden || this.props.cachedHeight);
-    const willBeUnrendered = !nextState.isIntersecting && (nextState.isHidden || nextProps.cachedHeight);
-    if (!!isUnrendered !== !!willBeUnrendered) {
+  isUnrendered (props, state, expandContent) {
+    return !state.isIntersecting && (!!props.cachedHeight || (!expandContent && state.isHidden));
+  }
+
+  shouldComponentUpdate (nextProps, nextState, nextContext) {
+    const isUnrendered = this.isUnrendered(this.props, this.state, this.context);
+    const willBeUnrendered = this.isUnrendered(nextProps, nextState, nextContext);
+    if (isUnrendered !== willBeUnrendered) {
       // If we're going from rendered to unrendered (or vice versa) then update
       return true;
     }
@@ -105,9 +112,7 @@ export default class IntersectionObserverArticle extends Component {
 
   render () {
     const { children, id, index, listLength, cachedHeight } = this.props;
-    const { isIntersecting, isHidden } = this.state;
-
-    if (!isIntersecting && (isHidden || cachedHeight)) {
+    if (this.isUnrendered(this.props, this.state, this.context)) {
       return (
         <Article
           ref={this.handleRef}
@@ -117,6 +122,7 @@ export default class IntersectionObserverArticle extends Component {
           data-id={id}
         >
           {children && cloneElement(children, { hidden: true })}
+          <div />
         </Article>
       );
     }
@@ -124,6 +130,7 @@ export default class IntersectionObserverArticle extends Component {
     return (
       <Article ref={this.handleRef} aria-posinset={index + 1} aria-setsize={listLength} data-id={id}>
         {children && cloneElement(children, { hidden: false })}
+        <div />
       </Article>
     );
   }

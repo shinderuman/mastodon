@@ -10,6 +10,7 @@ import AsyncSelect from 'react-select/async';
 
 import { Toggle } from '@/mastodon/components/form_fields/toggle_field';
 import { injectIntl } from '@/mastodon/components/intl';
+import { maxAdditionalHashtags } from '@/mastodon/hashtag_timeline';
 
 import SettingToggle from '../../notifications/components/setting_toggle';
 
@@ -46,11 +47,10 @@ class ColumnSettings extends PureComponent {
   }
 
   onSelect = mode => value => {
-    const oldValue = this.tags(mode);
+    const previousCount = this.tags(mode).length;
 
-    // Prevent changes that add more than 4 tags, but allow removing
-    // tags that were already added before
-    if ((value.length > 4) && !(value < oldValue)) {
+    // Let existing columns with more tags reduce their selection.
+    if (value.length > maxAdditionalHashtags && value.length >= previousCount) {
       return;
     }
 
