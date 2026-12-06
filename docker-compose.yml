@@ -62,6 +62,8 @@ services:
     image: ghcr.io/mastodon/mastodon:v5.0.1
     restart: always
     env_file: .env.production
+    environment:
+      UPDATE_CHECK_URL: ""
     command: bundle exec puma -C config/puma.rb
     networks:
       - external_network
@@ -105,6 +107,8 @@ services:
     image: ghcr.io/mastodon/mastodon:v5.0.1
     restart: always
     env_file: .env.production
+    environment:
+      UPDATE_CHECK_URL: ""
     command: bundle exec sidekiq
     depends_on:
       - db
