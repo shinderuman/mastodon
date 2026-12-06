@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 namespace :settings do
-  resource :profile, only: [:show] do
+  resource :profile, only: [:show, :update] do
     resources :pictures, only: :destroy
   end
 
@@ -72,6 +72,6 @@ namespace :settings do
 
   resources :aliases, only: [:index, :create, :destroy]
   resources :sessions, only: [:destroy]
-  resources :featured_tags, only: [:index]
+  resources :featured_tags, only: [:index, :create, :destroy]
   resources :login_activities, only: [:index]
 end

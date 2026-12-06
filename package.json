@@ -10,9 +10,9 @@
     "streaming"
   ],
   "scripts": {
-    "dev": "vite dev",
-    "build:development": "vite build --mode development",
-    "build:production": "vite build --mode production",
+    "dev": "cd legacy-web && corepack yarn dev",
+    "build:development": "cd legacy-web && corepack yarn build:development",
+    "build:production": "cd legacy-web && corepack yarn build:production",
     "fix:js": "eslint . --cache --fix",
     "fix:css": "stylelint --fix \"**/*.{css,scss}\"",
     "fix": "yarn fix:js && yarn fix:css",

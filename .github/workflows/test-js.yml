@@ -8,6 +8,7 @@ on:
     paths: &paths
       - 'package.json'
       - 'yarn.lock'
+      - 'legacy-web/**'
       - '.nvmrc'
       - '**/*.js'
       - '**/*.jsx'
@@ -33,3 +34,9 @@ jobs:
 
       - name: JavaScript testing
         run: yarn test:js
+
+      - name: Test and typecheck the 4.6 web UI
+        working-directory: legacy-web
+        run: |
+          corepack yarn typecheck
+          corepack yarn test:js run

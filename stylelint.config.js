@@ -3,6 +3,7 @@ module.exports = {
   ignoreFiles: [
     'app/javascript/styles/mastodon/reset.scss',
     'coverage/**/*',
+    'legacy-web/**/*',
     'node_modules/**/*',
     'public/assets/**/*',
     'public/packs*/**/*',

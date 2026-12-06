@@ -9,6 +9,7 @@ class Admin::Accounts::ModerationActionsController < Admin::BaseController
 
     @account_action  = Admin::AccountAction.new(type: get_param('type'), report_id: get_param('report_id'), send_email_notification: true, include_statuses: true)
     @warning_presets = AccountWarningPreset.all
+    render_action_form if legacy_form?
   end
 
   def preview
@@ -31,13 +32,26 @@ class Admin::Accounts::ModerationActionsController < Admin::BaseController
     else
       @warning_presets = AccountWarningPreset.all
 
-      return render :new
+      return render_action_form
     end
 
     redirect_path_success
   end
 
   private
+
+  def legacy_form?
+    request.path_parameters[:legacy_form]
+  end
+
+  def render_action_form
+    if legacy_form?
+      @account = @target_account
+      render 'admin/account_actions/new'
+    else
+      render :new
+    end
+  end
 
   def redirect_path_success
     if with_report?

@@ -43,6 +43,9 @@ class Fasp::Provider < ApplicationRecord
 
   accepts_nested_attributes_for :fasp_capabilities
 
+  alias capabilities fasp_capabilities
+  alias capabilities_attributes= fasp_capabilities_attributes=
+
   def enabled_capabilities
     fasp_capabilities.select(&:enabled).map(&:id)
   end

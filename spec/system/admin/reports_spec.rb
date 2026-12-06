@@ -60,7 +60,7 @@ RSpec.describe 'Admin Reports' do
     let(:status) { Fabricate(:status, account: account) }
     let(:report) { Fabricate(:report, target_account: account, status_ids: [status.id]) }
 
-    it 'resolves the report and delete statuses' do
+    it 'resolves the report and deletes statuses' do
       visit admin_report_path(report)
 
       within '.report-actions' do
@@ -69,9 +69,9 @@ RSpec.describe 'Admin Reports' do
 
       # Shows the confirmation page
       expect(page)
-        .to have_title(I18n.t('admin.account_actions.title', acct: account.acct))
+        .to have_title(I18n.t('admin.reports.confirm_action', acct: account.acct))
 
-      expect { click_on(I18n.t('admin.account_actions.types.delete')) }
+      expect { click_on(I18n.t('admin.reports.confirm')) }
         .to change { report.reload.action_taken_by_account }.to(user.account)
         .and change { report.reload.action_taken? }.to(true)
         .and change { last_action_log&.target }.to(report)

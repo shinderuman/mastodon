@@ -1,0 +1,11 @@
+- critical = message.critical? && message.key != 'sidekiq_process' && message.key != 'database_schema'
+.flash-message{ class: critical ? 'alert' : 'warning' }
+  - if message.key == 'sidekiq_process'
+    = t('admin.system_checks.sidekiq_process_check.message_html', value: tag.strong(message.data['missing_queues_str']))
+  - elsif message.key == 'rules'
+    = t('admin.system_checks.rules_check.message_html')
+    = link_to t('admin.system_checks.rules_check.action'), admin_rules_path
+  - else
+    = admin_server_check_lead(message)
+    - if (url = admin_server_check_setup_url(message))
+      = link_to t('admin.server_checks.setup.label'), url

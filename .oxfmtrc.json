@@ -6,6 +6,7 @@
   "ignorePatterns": [
     "/tmp",
     "/coverage",
+    "/legacy-web",
     "/public/assets",
     "/public/emoji",
     "/public/packs",

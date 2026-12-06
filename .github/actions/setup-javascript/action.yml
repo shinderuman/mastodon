@@ -40,3 +40,15 @@ runs:
       shell: bash
       run: yarn workspaces focus --production
       if: inputs.onlyProduction != 'false'
+
+    - name: Install 4.6 web dependencies
+      shell: bash
+      working-directory: legacy-web
+      run: corepack yarn install --immutable
+      if: inputs.onlyProduction == 'false'
+
+    - name: Install 4.6 web production dependencies
+      shell: bash
+      working-directory: legacy-web
+      run: corepack yarn workspaces focus --production
+      if: inputs.onlyProduction != 'false'
