@@ -18,7 +18,11 @@ module Admin
     def create
       authorize :relay, :update?
 
-      @relay = Relay.new(resource_params)
+      attributes = resource_params
+      legacy_inbox = attributes.delete(:inbox_url).presence
+      @relay = Relay.new(attributes)
+      @relay.inbox_url = legacy_inbox if legacy_inbox
+      @relay.acct ||= Account.find_by(inbox_url: legacy_inbox)&.acct || legacy_inbox if legacy_inbox
 
       if @relay.valid?(:preflight)
         ActivityPub::FetchRelayService.new.call(@relay)
@@ -32,7 +36,7 @@ module Admin
 
       render :new
     rescue ActivityPub::FetchRelayService::Error => e
-      @relay.errors.add(:acct, e.message)
+      @relay.errors.add(legacy_inbox ? :inbox_url : :acct, e.message)
       render :new
     end
 
@@ -65,7 +69,7 @@ module Admin
 
     def resource_params
       params
-        .expect(relay: [:acct, :direction, :requires_opt_in])
+        .expect(relay: [:acct, :inbox_url, :direction, :requires_opt_in])
     end
 
     def warn_signatures_not_enabled!

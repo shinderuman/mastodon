@@ -128,6 +128,7 @@ export default tseslint.config([
     'tmp/**/*',
     'vendor/**/*',
     'streaming/**/*',
+    'legacy-web/**/*',
     '.bundle/**/*',
     'storybook-static/**/*',
   ]),

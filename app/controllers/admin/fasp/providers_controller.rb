@@ -38,7 +38,7 @@ class Admin::Fasp::ProvidersController < Admin::BaseController
   private
 
   def provider_params
-    params.expect(fasp_provider: [fasp_capabilities_attributes: {}])
+    params.expect(fasp_provider: [fasp_capabilities_attributes: {}, capabilities_attributes: [[:id, :enabled]]])
   end
 
   def set_provider

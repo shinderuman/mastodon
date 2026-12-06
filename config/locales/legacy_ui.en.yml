@@ -1,0 +1,15 @@
+---
+en:
+  admin:
+    relays:
+      enable_hint: Once enabled, your server will subscribe to all public posts from
+        this relay, and will begin sending this server's public posts to it.
+    system_checks:
+      rules_check:
+        action: Manage server rules
+        message_html: You haven't defined any server rules.
+      sidekiq_process_check:
+        message_html: No Sidekiq process running for the %{value} queue(s). Please
+          review your Sidekiq configuration
+  appearance:
+    discovery: Discovery

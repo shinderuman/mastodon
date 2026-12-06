@@ -148,7 +148,7 @@ namespace :admin do
   end
 
   resources :reports, only: [:index, :show] do
-    # TODO: can be removed after 5.0.0
+    # The 4.6 web UI posts to these routes.
     resources :actions, only: [:create], module: :reports do
       collection do
         post :preview
@@ -189,7 +189,7 @@ namespace :admin do
     resource :reset, only: [:create]
 
     # TODO: can be removed after 5.0.0
-    resource :action, only: [:new, :create], controller: 'accounts/moderation_actions'
+    resource :action, only: [:new, :create], controller: 'accounts/moderation_actions', defaults: { legacy_form: true }
 
     resources :collections, only: [:index, :show], concerns: :batch
     resources :statuses, only: [:index, :show], concerns: :batch

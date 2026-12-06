@@ -59,7 +59,8 @@ module Admin
 
     def filter_by_domain
       scope = EmailDomainBlock.parents.includes(:children).order(id: :desc)
-      scope.merge!(EmailDomainBlock.matches_domain(params[:by_domain])) if params[:by_domain].present?
+      domain = params[:by_domain].presence || params[:domain].presence
+      scope.merge!(EmailDomainBlock.matches_domain(domain)) if domain
       scope
     end
 

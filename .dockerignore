@@ -11,6 +11,9 @@ public/assets
 public/packs
 public/packs-test
 node_modules
+legacy-web/node_modules
+legacy-web/tmp
+legacy-web/.yarn/
 neo4j
 vendor/bundle
 .DS_Store

@@ -3,7 +3,7 @@
 #
 # All values need to match Vite's configuration in vite.config.mts
 shared:
-  cache_dir: 'node_modules/.vite'
+  cache_dir: 'legacy-web/node_modules/.vite'
 
 development:
   host: 'localhost'
@@ -13,7 +13,7 @@ development:
   manifest_path: 'public/packs-dev/.vite/manifest.json'
   manifest_assets_path: 'public/packs-dev/.vite/manifest-assets.json'
   auto_build: true
-  build_command: 'yarn build:development'
+  build_command: 'cd legacy-web && corepack yarn build:development'
   tag_strategies: ['dev_server', 'manifest']
   out_dir: 'public/packs-dev'
 
@@ -22,7 +22,7 @@ test:
   manifest_path: 'public/packs/.vite/manifest.json'
   manifest_assets_path: 'public/packs/.vite/manifest-assets.json'
   auto_build: true
-  build_command: 'yarn build:production'
+  build_command: 'cd legacy-web && corepack yarn build:production'
   tag_strategies: ['manifest']
   out_dir: 'public/packs'
 
@@ -31,6 +31,6 @@ production:
   manifest_path: 'public/packs/.vite/manifest.json'
   manifest_assets_path: 'public/packs/.vite/manifest-assets.json'
   auto_build: false
-  build_command: 'yarn build:production'
+  build_command: 'cd legacy-web && corepack yarn build:production'
   tag_strategies: ['manifest']
   out_dir: 'public/packs'
