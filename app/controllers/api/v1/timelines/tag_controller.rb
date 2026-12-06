@@ -4,6 +4,7 @@ class Api::V1::Timelines::TagController < Api::V1::Timelines::TopicController
   before_action -> { authorize_if_got_token! :read, :'read:statuses' }
   before_action :load_tag
 
+  MAX_STATUSES_LIMIT = 160
   PERMITTED_PARAMS = %i(local limit only_media).freeze
 
   def show
@@ -28,7 +29,7 @@ class Api::V1::Timelines::TagController < Api::V1::Timelines::TopicController
 
   def tag_timeline_statuses
     tag_feed.get(
-      limit_param(DEFAULT_STATUSES_LIMIT),
+      limit_param(DEFAULT_STATUSES_LIMIT, MAX_STATUSES_LIMIT),
       params[:max_id],
       params[:since_id],
       params[:min_id]
