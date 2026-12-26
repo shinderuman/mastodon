@@ -1,35 +1,21 @@
 import { useCallback } from 'react';
 
-import { defineMessages, FormattedMessage, useIntl } from 'react-intl';
+import { FormattedMessage } from 'react-intl';
 
 import { fromJS } from 'immutable';
 
 import { changeSetting } from 'mastodon/actions/settings';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
+import { useDeckColumnLabel } from '../util/deck_column_labels';
 import { selectDeckColumns, selectDeckLayout } from '../util/deck_context';
 import {
   canSplitColumn,
   deckGroupAnchor,
   defaultSplit,
+  normalizeDeckLayout,
 } from '../util/deck_layout';
 import type { DeckLayout, DeckColumnSplit } from '../util/deck_layout';
-
-const columnNames = defineMessages({
-  COMPOSE: { id: 'deck.column.compose', defaultMessage: 'Compose' },
-  HOME: { id: 'column.home', defaultMessage: 'Home' },
-  NOTIFICATIONS: {
-    id: 'column.notifications',
-    defaultMessage: 'Notifications',
-  },
-  PUBLIC: { id: 'column.public', defaultMessage: 'Federated timeline' },
-  REMOTE: { id: 'deck.column.remote', defaultMessage: 'Other servers' },
-  COMMUNITY: { id: 'column.community', defaultMessage: 'Local timeline' },
-  DIRECT: { id: 'column.direct', defaultMessage: 'Private mentions' },
-  FAVOURITES: { id: 'column.favourites', defaultMessage: 'Favorites' },
-  BOOKMARKS: { id: 'column.bookmarks', defaultMessage: 'Bookmarks' },
-  DIRECTORY: { id: 'column.directory', defaultMessage: 'Browse profiles' },
-});
 
 export const DeckColumnSettings: React.FC<{
   uuid: string;
@@ -37,8 +23,7 @@ export const DeckColumnSettings: React.FC<{
 }> = ({ uuid, columnType }) => {
   const columns = useAppSelector(selectDeckColumns);
   const layout = useAppSelector(selectDeckLayout);
-  const lists = useAppSelector((state) => state.lists);
-  const intl = useIntl();
+  const columnLabel = useDeckColumnLabel();
   const dispatch = useAppDispatch();
 
   const group = layout.groups.find(
@@ -58,22 +43,16 @@ export const DeckColumnSettings: React.FC<{
     );
   });
 
-  const columnLabel = (column: (typeof columns)[number]) => {
-    if (column.id === 'HASHTAG') return `#${column.params?.id ?? ''}`;
-    if (column.id === 'LIST') {
-      const title = lists.getIn([column.params?.id, 'title']);
-      return typeof title === 'string' ? title : (column.params?.id ?? '');
-    }
-    return column.id in columnNames
-      ? intl.formatMessage(columnNames[column.id as keyof typeof columnNames])
-      : column.id;
-  };
-
   const save = useCallback(
     (next: DeckLayout) => {
-      dispatch(changeSetting(['deckLayout'], fromJS(next)));
+      dispatch(
+        changeSetting(
+          ['deckLayout'],
+          fromJS(normalizeDeckLayout(columns, next)),
+        ),
+      );
     },
-    [dispatch],
+    [columns, dispatch],
   );
   const saveGroups = useCallback(
     (groups: DeckLayout['groups']) => {

@@ -33,6 +33,7 @@ import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { messages as navbarMessages } from '../ui/components/navigation_bar';
 
+import { DeckColumnSwitch } from './components/deck_column_switch';
 import { Search } from './components/search';
 import ComposeFormContainer from './containers/compose_form_container';
 
@@ -214,23 +215,26 @@ const Compose: React.FC<{ multiColumn: boolean }> = ({ multiColumn }) => {
           <div className='drawer__inner' onFocus={handleFocus}>
             <ComposeFormContainer />
 
-            <div
-              className='drawer__inner__mastodon with-zig-zag-decoration'
-              role={blur ? 'button' : undefined}
-              tabIndex={blur ? 0 : undefined}
-              aria-pressed={blur?.blurred}
-              aria-label={
-                blur
-                  ? intl.formatMessage({
-                      id: 'deck.rules.blur',
-                      defaultMessage: 'Toggle blur in split columns',
-                    })
-                  : undefined
-              }
-              onClick={blur?.toggle}
-              onKeyDown={blur ? handleMascotKey : undefined}
-            >
-              <img alt='' draggable='false' src={mascot ?? elephantUIPlane} />
+            <div className='drawer__banner'>
+              <div
+                className='drawer__inner__mastodon with-zig-zag-decoration'
+                role={blur ? 'button' : undefined}
+                tabIndex={blur ? 0 : undefined}
+                aria-pressed={blur?.blurred}
+                aria-label={
+                  blur
+                    ? intl.formatMessage({
+                        id: 'deck.rules.blur',
+                        defaultMessage: 'Toggle blur in split columns',
+                      })
+                    : undefined
+                }
+                onClick={blur?.toggle}
+                onKeyDown={blur ? handleMascotKey : undefined}
+              >
+                <img alt='' draggable='false' src={mascot ?? elephantUIPlane} />
+              </div>
+              <DeckColumnSwitch />
             </div>
           </div>
         </div>

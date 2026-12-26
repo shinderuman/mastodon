@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDeckLayout,
   deckRouteIndex,
+  deckSwapTargets,
   defaultSplit,
   moveDeckColumn,
   normalizeDeckLayout,
@@ -134,6 +135,98 @@ describe('deck layout', () => {
     expect(layout).toEqual({
       groups: [{ top: 'compose', bottom: 'notifications', topPercent: 50 }],
       splits: { ai: defaultSplit('ai') },
+    });
+  });
+
+  it('swaps whole split blocks of different counts without changing their source slots', () => {
+    const layout = normalizeDeckLayout(columns, {
+      splits: {
+        ai: {
+          ...defaultSplit('ai'),
+          count: 3,
+          after: 'home',
+          showSource: false,
+        },
+        food: {
+          ...defaultSplit('food'),
+          count: 2,
+          after: 'birds',
+          showSource: false,
+        },
+      },
+      swap: { first: 'split:ai', second: 'split:food', active: true },
+    });
+    const base = buildDeckLayout(columns, { ...layout, swap: undefined });
+    const swapped = buildDeckLayout(columns, layout);
+    const aiSlots = base.filter(
+      (slot) => slot.kind === 'split' && slot.uuid === 'ai',
+    );
+    const foodSlots = base.filter(
+      (slot) => slot.kind === 'split' && slot.uuid === 'food',
+    );
+    expect(swapped).toEqual([
+      ...base.slice(0, 2),
+      ...foodSlots,
+      ...base.slice(5, 9),
+      ...aiSlots,
+      ...base.slice(11),
+    ]);
+    expect(
+      deckSwapTargets(columns, layout).map((target) => target.key),
+    ).toContain('split:ai');
+    expect(
+      deckSwapTargets(columns, layout).map((target) => target.key),
+    ).not.toContain('column:ai');
+    expect(
+      buildDeckLayout(columns, {
+        ...layout,
+        swap: { first: 'split:ai', second: 'split:food', active: false },
+      }),
+    ).toEqual(base);
+  });
+
+  it('swaps a normal column with a split block anchored to that column and keeps group order', () => {
+    const group = { top: 'compose', bottom: 'notifications', topPercent: 50 };
+    const layout = normalizeDeckLayout(columns, {
+      groups: [group],
+      splits: { ai: { ...defaultSplit('ai'), after: 'home', count: 3 } },
+      swap: { first: 'column:home', second: 'split:ai', active: true },
+    });
+    expect(buildDeckLayout(columns, layout).slice(0, 5)).toEqual([
+      { kind: 'group', group },
+      ...[0, 1, 2].map((index) => ({ kind: 'split', uuid: 'ai', index })),
+      { kind: 'column', uuid: 'home' },
+    ]);
+    expect(layout.splits.ai?.after).toBe('home');
+    expect(
+      normalizeDeckLayout(
+        columns.filter((column) => column.uuid !== 'home'),
+        layout,
+      ).swap,
+    ).toBeUndefined();
+    expect(
+      normalizeDeckLayout(columns, {
+        ...layout,
+        swap: { first: 'split:ai', second: 'split:ai', active: true },
+      }).swap,
+    ).toBeUndefined();
+    const withoutSplit = normalizeDeckLayout(columns, {
+      ...layout,
+      splits: {},
+    });
+    expect(withoutSplit.swap).toBeUndefined();
+  });
+
+  it('swaps an entire vertical group with the current route column', () => {
+    const group = { top: 'compose', bottom: 'notifications', topPercent: 50 };
+    const layout = normalizeDeckLayout(columns, {
+      groups: [group],
+      swap: { first: 'group:compose', second: 'route', active: true },
+    });
+    expect(buildDeckLayout(columns, layout)[0]).toEqual({ kind: 'route' });
+    expect(buildDeckLayout(columns, layout).at(-1)).toEqual({
+      kind: 'group',
+      group,
     });
   });
 

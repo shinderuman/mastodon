@@ -18,9 +18,22 @@ export interface DeckColumnSplit {
   sourceAtEnd: boolean;
 }
 
+export type DeckSwapTarget =
+  | `column:${string}`
+  | `split:${string}`
+  | `group:${string}`
+  | 'route';
+
+export interface DeckColumnSwap {
+  first: DeckSwapTarget;
+  second: DeckSwapTarget;
+  active: boolean;
+}
+
 export interface DeckLayout {
   groups: DeckColumnGroup[];
   splits: Record<string, DeckColumnSplit>;
+  swap?: DeckColumnSwap;
 }
 
 export type DeckSlot =
@@ -103,12 +116,22 @@ export function normalizeDeckLayout(
     };
   }
 
-  return { groups, splits };
+  const normalized: DeckLayout = { groups, splits };
+  if (layout?.swap) {
+    const { first, second, active } = layout.swap;
+    const targets = new Set(
+      deckSwapTargets(columns, normalized).map((target) => target.key),
+    );
+    if (first !== second && targets.has(first) && targets.has(second)) {
+      normalized.swap = { first, second, active };
+    }
+  }
+  return normalized;
 }
 
 // The saved column order remains the source of truth. Keep the group's
 // horizontal anchor when swapping its rows. Split views can follow either member.
-export function buildDeckLayout(
+function buildBaseDeckLayout(
   columns: DeckColumnDefinition[],
   layout: DeckLayout,
 ): DeckSlot[] {
@@ -155,6 +178,76 @@ export function buildDeckLayout(
   }
 
   return [...slots, { kind: 'route' }, ...deferred];
+}
+
+// Each contiguous run of split slots is a single swappable placement. Hidden
+// sources remain mounted at their normal slots and are never swap targets.
+function deckBlocks(slots: DeckSlot[]): DeckSlot[][] {
+  const blocks: DeckSlot[][] = [];
+  for (const slot of slots) {
+    const previous = blocks.at(-1);
+    const first = previous?.[0];
+    if (
+      previous &&
+      first?.kind === 'split' &&
+      slot.kind === 'split' &&
+      first.uuid === slot.uuid
+    ) {
+      previous.push(slot);
+    } else {
+      blocks.push([slot]);
+    }
+  }
+  return blocks;
+}
+
+function swapTargetKey(slot: DeckSlot): DeckSwapTarget | undefined {
+  switch (slot.kind) {
+    case 'column':
+      return slot.hidden ? undefined : `column:${slot.uuid}`;
+    case 'split':
+      return `split:${slot.uuid}`;
+    case 'group':
+      return `group:${deckGroupAnchor(slot.group)}`;
+    case 'route':
+      return 'route';
+  }
+}
+
+export function deckSwapTargets(
+  columns: DeckColumnDefinition[],
+  layout: DeckLayout,
+) {
+  return deckBlocks(buildBaseDeckLayout(columns, layout)).flatMap((block) => {
+    const slot = block[0];
+    if (!slot) return [];
+    const key = swapTargetKey(slot);
+    return key ? [{ key, slot }] : [];
+  });
+}
+
+export function buildDeckLayout(
+  columns: DeckColumnDefinition[],
+  layout: DeckLayout,
+): DeckSlot[] {
+  const slots = buildBaseDeckLayout(columns, layout);
+  if (!layout.swap?.active) return slots;
+
+  const { first, second } = layout.swap;
+  const blocks = deckBlocks(slots);
+  const firstIndex = blocks.findIndex(
+    (block) => block[0] && swapTargetKey(block[0]) === first,
+  );
+  const secondIndex = blocks.findIndex(
+    (block) => block[0] && swapTargetKey(block[0]) === second,
+  );
+  const firstBlock = blocks[firstIndex];
+  const secondBlock = blocks[secondIndex];
+  if (!firstBlock || !secondBlock || firstIndex === secondIndex) return slots;
+
+  blocks[firstIndex] = secondBlock;
+  blocks[secondIndex] = firstBlock;
+  return blocks.flat();
 }
 
 export const splitSlotKey = (uuid: string, index: number) =>
