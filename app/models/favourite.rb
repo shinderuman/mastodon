@@ -24,6 +24,8 @@ class Favourite < ApplicationRecord
 
   validates :status_id, uniqueness: { scope: :account_id }
 
+  scope :local, -> { joins(:account).merge(Account.local) }
+
   before_validation do
     self.status = status.reblog if status&.reblog?
   end

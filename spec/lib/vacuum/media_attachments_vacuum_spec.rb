@@ -17,6 +17,27 @@ RSpec.describe Vacuum::MediaAttachmentsVacuum do
     let!(:old_unattached_media) { Fabricate(:media_attachment, account_id: nil, created_at: 10.days.ago) }
     let!(:new_unattached_media) { Fabricate(:media_attachment, account_id: nil, created_at: 1.hour.ago) }
 
+    it 'preserves cached attachments from statuses favourited by a local account' do
+      favourite = Fabricate(:favourite, status: remote_status)
+
+      subject.perform
+
+      expect(old_remote_media.reload.file).to_not be_blank
+
+      favourite.destroy!
+      subject.perform
+
+      expect(old_remote_media.reload.file).to be_blank
+    end
+
+    it 'still expires cached attachments from statuses only favourited by remote accounts' do
+      Fabricate(:favourite, status: remote_status, account: Fabricate(:account, domain: 'remote.example'))
+
+      subject.perform
+
+      expect(old_remote_media.reload.file).to be_blank
+    end
+
     it 'handles attachments based on metadata details' do
       subject.perform
 

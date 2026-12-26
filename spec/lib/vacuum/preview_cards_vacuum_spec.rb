@@ -17,6 +17,29 @@ RSpec.describe Vacuum::PreviewCardsVacuum do
       new_preview_card.statuses << Fabricate(:status)
     end
 
+    it 'preserves cached preview images used by statuses favourited by a local account' do
+      status = Fabricate(:status)
+      old_preview_card.statuses << status
+      favourite = Fabricate(:favourite, status: status)
+
+      subject.perform
+
+      expect(old_preview_card.reload.image).to_not be_blank
+
+      favourite.destroy!
+      subject.perform
+
+      expect(old_preview_card.reload.image).to be_blank
+    end
+
+    it 'still expires cached preview images only favourited by remote accounts' do
+      Fabricate(:favourite, status: old_preview_card.statuses.first, account: Fabricate(:account, domain: 'remote.example'))
+
+      subject.perform
+
+      expect(old_preview_card.reload.image).to be_blank
+    end
+
     it 'handles preview card cleanup' do
       subject.perform
 

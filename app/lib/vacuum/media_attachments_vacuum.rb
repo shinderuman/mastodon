@@ -36,6 +36,7 @@ class Vacuum::MediaAttachmentsVacuum
       .cached
       .created_before(@retention_period.ago)
       .updated_before(@retention_period.ago)
+      .without_local_favourites
   end
 
   def orphaned_media_attachments
