@@ -131,6 +131,16 @@ export const ColumnHeader: React.FC<Props> = ({
   );
   const [collapsed, setCollapsed] = useState(true);
   const [animating, setAnimating] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'standard' | 'extension'>(
+    'standard',
+  );
+
+  const selectStandardSettings = useCallback(() => {
+    setSettingsTab('standard');
+  }, []);
+  const selectExtensionSettings = useCallback(() => {
+    setSettingsTab('extension');
+  }, []);
 
   const handleToggleClick = useCallback(
     (e: React.MouseEvent) => {
@@ -192,21 +202,7 @@ export const ColumnHeader: React.FC<Props> = ({
     active: !collapsed,
   });
 
-  let extraContent, pinButton, moveButtons, backButton, collapseButton;
-
-  if (children || showDeckSettings || showDeckRules) {
-    extraContent = (
-      <div key='extra-content' className='column-header__collapsible__extra'>
-        {children}
-        {showDeckSettings && (
-          <DeckColumnSettings uuid={deck.uuid} columnType={deck.columnType} />
-        )}
-        {showDeckRules && (
-          <DeckRuleSettings uuid={deck.uuid} splitCount={deck.count} />
-        )}
-      </div>
-    );
-  }
+  let pinButton, moveButtons, backButton, collapseButton;
 
   if (multiColumn && pinned) {
     pinButton = (
@@ -262,16 +258,73 @@ export const ColumnHeader: React.FC<Props> = ({
     backButton = <BackButton hasTitle={!!title} />;
   }
 
-  const collapsedContent = [extraContent];
-
-  if (multiColumn) {
-    collapsedContent.push(
-      <div key='buttons' className='column-header__advanced-buttons'>
-        {pinButton}
-        {moveButtons}
-      </div>,
-    );
-  }
+  const standardContent = (
+    <>
+      {children && (
+        <div className='column-header__collapsible__extra'>{children}</div>
+      )}
+      {multiColumn && (Boolean(pinButton) || Boolean(moveButtons)) && (
+        <div className='column-header__advanced-buttons'>
+          {pinButton}
+          {moveButtons}
+        </div>
+      )}
+    </>
+  );
+  const hasStandard =
+    Boolean(children) || Boolean(pinButton) || Boolean(moveButtons);
+  const hasExtension = showDeckSettings || showDeckRules;
+  const activeSettingsTab = hasStandard ? settingsTab : 'extension';
+  const collapsedContent = hasExtension ? (
+    <>
+      <div
+        className='deck-settings-tabs'
+        role='group'
+        aria-label={intl.formatMessage(messages.show)}
+      >
+        <button
+          type='button'
+          aria-pressed={activeSettingsTab === 'standard'}
+          disabled={!hasStandard}
+          onClick={selectStandardSettings}
+        >
+          <FormattedMessage
+            id='deck.settings.standard'
+            defaultMessage='Standard settings'
+          />
+        </button>
+        <button
+          type='button'
+          aria-pressed={activeSettingsTab === 'extension'}
+          onClick={selectExtensionSettings}
+        >
+          <FormattedMessage
+            id='deck.settings.extension'
+            defaultMessage='Extension settings'
+          />
+        </button>
+      </div>
+      <div
+        className='deck-settings-standard'
+        hidden={activeSettingsTab !== 'standard'}
+      >
+        {standardContent}
+      </div>
+      <div
+        className='column-header__collapsible__extra deck-settings-extension'
+        hidden={activeSettingsTab !== 'extension'}
+      >
+        {showDeckSettings && (
+          <DeckColumnSettings uuid={deck.uuid} columnType={deck.columnType} />
+        )}
+        {showDeckRules && (
+          <DeckRuleSettings uuid={deck.uuid} splitCount={deck.count} />
+        )}
+      </div>
+    </>
+  ) : (
+    standardContent
+  );
 
   if (
     signedIn &&

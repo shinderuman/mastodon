@@ -2,10 +2,11 @@ import { useCallback, useState } from 'react';
 
 import { defineMessages, FormattedMessage, useIntl } from 'react-intl';
 
+import type { Collection } from 'immutable';
 import { fromJS } from 'immutable';
 
 import { changeSetting } from 'mastodon/actions/settings';
-import { useAppDispatch } from 'mastodon/store';
+import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { useDeckRules, useDeckSplitView } from '../util/deck_context';
 import {
@@ -55,104 +56,91 @@ const names = defineMessages({
   },
 });
 
-const RuleRow: React.FC<{
-  rule: DeckRule;
-  index: number;
-  count: number;
-  onChange: (index: number, rule: DeckRule) => void;
-  onMove: (index: number, offset: number) => void;
-  onRemove: (index: number) => void;
-}> = ({ rule, index, count, onChange, onMove, onRemove }) => {
+const displayRules = [
+  'expandContentWarnings',
+  'showGallery',
+  'stackImages',
+  'keepPostsRendered',
+] as const;
+const cleanupRules = [
+  'removeHideButtons',
+  'removeAltLabels',
+  'removeLongText',
+  'removeArticle',
+  'fetchOurtAI',
+] as const;
+
+const RuleCheckbox: React.FC<{
+  type: DeckRuleType;
+  rules: DeckRule[];
+  disabled: boolean;
+  onToggle: (type: DeckRuleType, enabled: boolean) => void;
+  onThreshold: (threshold: number) => void;
+}> = ({ type, rules, disabled, onToggle, onThreshold }) => {
   const intl = useIntl();
-  const handleAccounts = useCallback(
-    (event: React.FocusEvent<HTMLInputElement>) => {
-      const accounts = event.target.value
-        .split(/[,\s]+/)
-        .map((name) => name.trim())
-        .filter(Boolean);
-      if (accounts.join(',') !== rule.accounts.join(','))
-        onChange(index, { ...rule, accounts });
+  const matching = rules.filter((rule) => rule.type === type);
+  const allAccounts = matching.find((rule) => rule.accounts.length === 0);
+  const partial = matching.length > 0 && !allAccounts;
+  const setCheckbox = useCallback(
+    (element: HTMLInputElement | null) => {
+      if (element) element.indeterminate = partial;
     },
-    [index, onChange, rule],
+    [partial],
   );
-  const handleThreshold = useCallback(
+  const toggle = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      onToggle(type, event.target.checked);
+    },
+    [onToggle, type],
+  );
+  const changeThreshold = useCallback(
     (event: React.FocusEvent<HTMLInputElement>) => {
       const threshold = event.target.valueAsNumber;
-      if (
-        Number.isFinite(threshold) &&
-        threshold > 0 &&
-        threshold !== rule.threshold
-      )
-        onChange(index, { ...rule, threshold: Math.floor(threshold) });
+      if (Number.isFinite(threshold) && threshold > 0)
+        onThreshold(Math.floor(threshold));
     },
-    [index, onChange, rule],
+    [onThreshold],
   );
-  const moveUp = useCallback(() => {
-    onMove(index, -1);
-  }, [index, onMove]);
-  const moveDown = useCallback(() => {
-    onMove(index, 1);
-  }, [index, onMove]);
-  const remove = useCallback(() => {
-    onRemove(index);
-  }, [index, onRemove]);
 
   return (
-    <div className='deck-rule-row'>
-      <strong>{intl.formatMessage(names[rule.type])}</strong>
-      <label>
-        <FormattedMessage
-          id='deck.rules.accounts'
-          defaultMessage='Accounts (empty = all)'
-        />
+    <>
+      <label className='deck-column-settings__check'>
         <input
-          key={rule.accounts.join(', ')}
-          type='text'
-          defaultValue={rule.accounts.join(', ')}
-          onBlur={handleAccounts}
-          placeholder='@user@example.com'
+          type='checkbox'
+          ref={setCheckbox}
+          checked={!!allAccounts}
+          disabled={disabled}
+          onChange={toggle}
         />
+        <span>
+          {intl.formatMessage(names[type])}
+          {partial && (
+            <small className='deck-rule-legacy-scope'>
+              <FormattedMessage
+                id='deck.rules.legacy_scope'
+                defaultMessage='Selected accounts (existing setting)'
+              />
+            </small>
+          )}
+        </span>
       </label>
-      {rule.type === 'removeLongText' && (
-        <label>
+      {type === 'removeLongText' && allAccounts && (
+        <label className='deck-rule-threshold'>
           <FormattedMessage
             id='deck.rules.threshold'
             defaultMessage='Minimum text length'
           />
           <input
-            key={rule.threshold}
+            key={allAccounts.threshold}
             type='number'
             min={1}
-            defaultValue={rule.threshold ?? 120}
-            onBlur={handleThreshold}
+            defaultValue={allAccounts.threshold ?? 120}
+            disabled={disabled}
+            onBlur={changeThreshold}
           />
         </label>
       )}
-      <div className='deck-rule-row__buttons'>
-        <button
-          type='button'
-          className='text-btn'
-          disabled={index === 0}
-          onClick={moveUp}
-        >
-          <FormattedMessage id='deck.rules.up' defaultMessage='Move up' />
-        </button>
-        <button
-          type='button'
-          className='text-btn'
-          disabled={index === count - 1}
-          onClick={moveDown}
-        >
-          <FormattedMessage id='deck.rules.down' defaultMessage='Move down' />
-        </button>
-        <button type='button' className='text-btn' onClick={remove}>
-          <FormattedMessage
-            id='deck.rules.remove'
-            defaultMessage='Remove rule'
-          />
-        </button>
-      </div>
-    </div>
+    </>
   );
 };
 
@@ -171,6 +159,15 @@ export const DeckRuleSettings: React.FC<{
       ? 'source'
       : selectedScope;
   const rules = useDeckRules(uuid, scope);
+  const hasOverride = useAppSelector(
+    (state) =>
+      (state.settings as Collection<string, unknown>).getIn([
+        'deckRules',
+        uuid,
+        scope,
+      ]) != null,
+  );
+  const inherited = scope.startsWith('split:') && !hasOverride;
   const dispatch = useAppDispatch();
   const intl = useIntl();
   const saveRules = useCallback(
@@ -186,65 +183,89 @@ export const DeckRuleSettings: React.FC<{
     },
     [],
   );
-  const add = useCallback(
-    (event: React.ChangeEvent<HTMLSelectElement>) => {
-      const type = event.target.value as DeckRuleType;
-      if (deckRuleTypes.includes(type))
-        saveRules([...rules, defaultDeckRule(type)]);
-    },
-    [rules, saveRules],
-  );
-  const change = useCallback(
-    (index: number, rule: DeckRule) => {
-      saveRules(rules.map((item, i) => (i === index ? rule : item)));
-    },
-    [rules, saveRules],
-  );
-  const move = useCallback(
-    (index: number, offset: number) => {
-      const next = [...rules];
-      const [rule] = next.splice(index, 1);
-      if (!rule) return;
-      next.splice(index + offset, 0, rule);
+  const toggleRule = useCallback(
+    (type: DeckRuleType, enabled: boolean) => {
+      const matching = rules.find((rule) => rule.type === type);
+      const next = rules.filter((rule) => rule.type !== type);
+      if (enabled) {
+        const index = next.findIndex(
+          (rule) =>
+            deckRuleTypes.indexOf(rule.type) > deckRuleTypes.indexOf(type),
+        );
+        next.splice(index < 0 ? next.length : index, 0, {
+          ...defaultDeckRule(type),
+          ...matching,
+          accounts: [],
+        });
+      }
       saveRules(next);
     },
     [rules, saveRules],
   );
-  const remove = useCallback(
-    (index: number) => {
-      saveRules(rules.filter((_, i) => i !== index));
+  const changeThreshold = useCallback(
+    (threshold: number) => {
+      saveRules(
+        rules.map((rule) =>
+          rule.type === 'removeLongText' && !rule.accounts.length
+            ? { ...rule, threshold }
+            : rule,
+        ),
+      );
     },
     [rules, saveRules],
   );
-  const reset = useCallback(() => {
-    dispatch(changeSetting(['deckRules', uuid, scope], undefined));
-  }, [dispatch, scope, uuid]);
+  const changeInheritance = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      if (event.target.checked) {
+        dispatch(changeSetting(['deckRules', uuid, scope], undefined));
+      } else {
+        saveRules(rules);
+      }
+    },
+    [dispatch, rules, saveRules, scope, uuid],
+  );
   const applyImagePreset = useCallback(() => {
-    if (splitCount >= 2) {
-      dispatch(
-        changeSetting(
-          ['deckRules', uuid],
-          fromJS({
-            source: expandedImageRules(),
-            split: imageTimelineRules(),
-          }),
-        ),
-      );
-    } else {
-      saveRules(imageTimelineRules());
-    }
-  }, [dispatch, saveRules, splitCount, uuid]);
+    saveRules(
+      scope === 'source' && splitCount >= 2
+        ? expandedImageRules()
+        : imageTimelineRules(),
+    );
+  }, [saveRules, scope, splitCount]);
+
+  const renderRule = (type: DeckRuleType) => (
+    <RuleCheckbox
+      key={`${scope}:${type}`}
+      type={type}
+      rules={rules}
+      disabled={inherited}
+      onToggle={toggleRule}
+      onThreshold={changeThreshold}
+    />
+  );
 
   return (
-    <div className='deck-column-settings'>
-      <div className='column-settings__section'>
-        <FormattedMessage
-          id='deck.rules.title'
-          defaultMessage='Post display rules'
-        />
+    <div className='deck-column-settings deck-display-settings'>
+      <div className='deck-settings-heading'>
+        <h3>
+          <FormattedMessage
+            id='deck.rules.title'
+            defaultMessage='Post display'
+          />
+        </h3>
+        <button
+          type='button'
+          className='deck-settings-preset'
+          disabled={inherited}
+          onClick={applyImagePreset}
+        >
+          <FormattedMessage
+            id='deck.rules.image_preset'
+            defaultMessage='Image timeline preset'
+          />
+        </button>
       </div>
       {splitCount >= 2 && (
-        <label>
+        <label className='deck-column-settings__field'>
           <FormattedMessage id='deck.rules.scope' defaultMessage='Apply to' />
           <select value={scope} onChange={changeScope}>
             <option value='source'>
@@ -273,44 +294,37 @@ export const DeckRuleSettings: React.FC<{
           </select>
         </label>
       )}
-      {rules.map((rule, index) => (
-        <RuleRow
-          key={`${scope}:${index}:${rule.type}`}
-          rule={rule}
-          index={index}
-          count={rules.length}
-          onChange={change}
-          onMove={move}
-          onRemove={remove}
-        />
-      ))}
-      <label>
-        <FormattedMessage id='deck.rules.add' defaultMessage='Add a rule' />
-        <select value='' onChange={add}>
-          <option value=''>
-            <FormattedMessage id='deck.layout.none' defaultMessage='None' />
-          </option>
-          {deckRuleTypes.map((type) => (
-            <option key={type} value={type}>
-              {intl.formatMessage(names[type])}
-            </option>
-          ))}
-        </select>
-      </label>
       {scope.startsWith('split:') && (
-        <button type='button' className='text-btn' onClick={reset}>
+        <label className='deck-column-settings__check'>
+          <input
+            type='checkbox'
+            checked={inherited}
+            onChange={changeInheritance}
+          />
           <FormattedMessage
             id='deck.rules.inherit'
             defaultMessage='Use rules for all split views'
           />
-        </button>
+        </label>
       )}
-      <button type='button' className='text-btn' onClick={applyImagePreset}>
-        <FormattedMessage
-          id='deck.rules.image_preset'
-          defaultMessage='Set image timeline rules'
-        />
-      </button>
+      <div className='deck-display-settings__group'>
+        <h4>
+          <FormattedMessage
+            id='deck.rules.content'
+            defaultMessage='Content and media'
+          />
+        </h4>
+        {displayRules.map(renderRule)}
+      </div>
+      <div className='deck-display-settings__group'>
+        <h4>
+          <FormattedMessage
+            id='deck.rules.cleanup'
+            defaultMessage='Display cleanup'
+          />
+        </h4>
+        {cleanupRules.map(renderRule)}
+      </div>
     </div>
   );
 };

@@ -159,13 +159,13 @@ export const DeckColumnSettings: React.FC<{
 
   return (
     <div className='deck-column-settings'>
-      <div className='column-settings__section'>
+      <h3 className='deck-settings-heading'>
         <FormattedMessage
           id='deck.layout.title'
           defaultMessage='Column layout'
         />
-      </div>
-      <label>
+      </h3>
+      <label className='deck-column-settings__field'>
         <FormattedMessage
           id='deck.layout.combine'
           defaultMessage='Stack with column'
@@ -193,7 +193,7 @@ export const DeckColumnSettings: React.FC<{
               defaultMessage='Swap top and bottom'
             />
           </button>
-          <label>
+          <label className='deck-column-settings__field'>
             <FormattedMessage
               id='deck.layout.height'
               defaultMessage='Top column height (%)'
@@ -211,7 +211,7 @@ export const DeckColumnSettings: React.FC<{
       )}
       {canSplitColumn(columnType) && (
         <>
-          <label>
+          <label className='deck-column-settings__field'>
             <FormattedMessage
               id='deck.layout.split_count'
               defaultMessage='Split views'
@@ -229,7 +229,7 @@ export const DeckColumnSettings: React.FC<{
           </label>
           {split && (
             <>
-              <label>
+              <label className='deck-column-settings__field'>
                 <FormattedMessage
                   id='deck.layout.split_after'
                   defaultMessage='Place split views after'
