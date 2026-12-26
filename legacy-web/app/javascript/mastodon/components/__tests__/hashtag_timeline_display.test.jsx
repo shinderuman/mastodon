@@ -67,3 +67,15 @@ test('the expanded hashtag skips idle hiding but can still use a cached article 
 
   expect(getByText('Post').hidden).toBe(true);
 });
+
+test('per-post media rules hide gallery controls and badges without changing other galleries', () => {
+  const media = fromJS([{ id: '1', type: 'image', preview_url: '/preview.png', url: '/image.png', description: 'Alt text' }]);
+  const gallery = <MediaGallery media={media} height={200} onOpenMedia={vi.fn()} visible hideButton hideBadges />;
+  const { container, rerender } = render(<IntlProvider locale='en'>{gallery}</IntlProvider>);
+  expect(container.querySelector('.media-gallery__actions__pill')).toBeNull();
+  expect(container.querySelector('.media-gallery__alt__label')).toBeNull();
+  expect(container.querySelector('img').getAttribute('alt')).toBe('Alt text');
+  rerender(<IntlProvider locale='en'><MediaGallery media={media} height={200} onOpenMedia={vi.fn()} visible /></IntlProvider>);
+  expect(container.querySelector('.media-gallery__actions__pill')).not.toBeNull();
+  expect(container.querySelector('.media-gallery__alt__label')).not.toBeNull();
+});

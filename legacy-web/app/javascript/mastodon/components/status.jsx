@@ -15,6 +15,7 @@ import { FilterWarning } from 'mastodon/components/filter_warning';
 import { Icon }  from 'mastodon/components/icon';
 import { PictureInPicturePlaceholder } from 'mastodon/components/picture_in_picture_placeholder';
 import { ExpandedHashtagTimelineContext } from 'mastodon/hashtag_timeline';
+import { removeLongText } from 'mastodon/features/ui/util/deck_rules';
 import { withOptionalRouter, WithOptionalRouterPropTypes } from 'mastodon/utils/react_router';
 
 import Card from '../features/status/components/card';
@@ -29,6 +30,7 @@ import { injectIntl } from './intl';
 import { StatusHeader } from './status/header'
 import { LinkedDisplayName } from './display_name';
 import { getHashtagBarForStatus } from './hashtag_bar';
+import { OurtAIGallery } from './ourt_ai_gallery';
 import StatusActionBar from './status_action_bar';
 import StatusContent from './status_content';
 import { StatusThreadLabel } from './status_thread_label';
@@ -134,6 +136,7 @@ class Status extends ImmutablePureComponent {
       available: PropTypes.bool,
     }),
     contextType: PropTypes.string,
+    deckPresentation: PropTypes.object,
     ...WithOptionalRouterPropTypes,
   };
 
@@ -147,6 +150,7 @@ class Status extends ImmutablePureComponent {
     'unread',
     'pictureInPicture',
     'headerRenderFn',
+    'deckPresentation',
   ];
 
   state = {
@@ -406,7 +410,7 @@ class Status extends ImmutablePureComponent {
       children,
     } = this.props;
 
-    let { status, account, ...other } = this.props;
+    let { status, account, deckPresentation, ...other } = this.props;
 
     if (status === null) {
       return null;
@@ -502,6 +506,8 @@ class Status extends ImmutablePureComponent {
                 visible={this.state.showMedia}
                 onToggleVisibility={this.handleToggleMediaVisibility}
                 matchedFilters={status.get('matched_media_filters')}
+                hideButton={deckPresentation?.hideMediaButtons}
+                hideBadges={deckPresentation?.hideAltLabels}
               />
             )}
           </Bundle>
@@ -585,8 +591,17 @@ class Status extends ImmutablePureComponent {
       }
     }
 
+    if (deckPresentation?.ourtImageId) {
+      const gallery = <OurtAIGallery imageId={deckPresentation.ourtImageId} fallback={status.get('media_attachments').size ? undefined : media} />;
+      media = status.get('media_attachments').size ? <>{media}{gallery}</> : gallery;
+    }
+
     const {statusContentProps, hashtagBar} = getHashtagBarForStatus(status);
-    const expanded = expandContent || normallyExpanded;
+    for (const threshold of deckPresentation?.longTextThresholds ?? []) {
+      statusContentProps.statusContent = removeLongText(statusContentProps.statusContent, threshold);
+    }
+    const expanded = expandContent || normallyExpanded ||
+      (deckPresentation?.expandPosts && (!matchedFilters || this.state.showDespiteFilter));
 
     const header = this.props.headerRenderFn
       ? this.props.headerRenderFn({ status, account, avatarSize, messages, onHeaderClick: this.handleHeaderClick, featured })

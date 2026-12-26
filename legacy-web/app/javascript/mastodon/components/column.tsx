@@ -15,6 +15,7 @@ import { Helmet } from '@unhead/react/helmet';
 import {
   ColumnIndexContext,
   DeckSplitViewContext,
+  useDeckBlur,
   useDeckColumn,
   useDeckSplitView,
 } from 'mastodon/features/ui/util/deck_context';
@@ -37,6 +38,7 @@ export const Column = forwardRef<ColumnRef, ColumnProps>(
     const nodeRef = useRef<HTMLDivElement>(null);
     const deck = useDeckColumn();
     const splitView = useDeckSplitView();
+    const blur = useDeckBlur();
 
     useImperativeHandle(ref, () => ({
       node: nodeRef.current,
@@ -87,7 +89,9 @@ export const Column = forwardRef<ColumnRef, ColumnProps>(
                 <div
                   role='region'
                   aria-label={`${label ?? ''} (${index + 1}/${deck.count})`}
-                  className={classNames('column', 'split-column', className)}
+                  className={classNames('column', 'split-column', className, {
+                    'split-column--blurred': blur?.blurred,
+                  })}
                 >
                   {splitChildren}
                 </div>

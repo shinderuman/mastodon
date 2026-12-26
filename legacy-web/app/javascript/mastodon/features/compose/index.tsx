@@ -26,6 +26,7 @@ import { openModal } from 'mastodon/actions/modal';
 import { Column } from 'mastodon/components/column';
 import { ColumnHeader } from 'mastodon/components/column_header';
 import { Icon } from 'mastodon/components/icon';
+import { useDeckBlur } from 'mastodon/features/ui/util/deck_context';
 import { mascot, reduceMotion } from 'mastodon/initial_state';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
@@ -55,6 +56,7 @@ type ColumnMap = ImmutableMap<'id' | 'uuid' | 'params', string>;
 const Compose: React.FC<{ multiColumn: boolean }> = ({ multiColumn }) => {
   const intl = useIntl();
   const dispatch = useAppDispatch();
+  const blur = useDeckBlur();
   const columns = useAppSelector(
     (state) =>
       (state.settings as ImmutableMap<string, unknown>).get(
@@ -73,6 +75,15 @@ const Compose: React.FC<{ multiColumn: boolean }> = ({ multiColumn }) => {
   const handleFocus = useCallback(() => {
     dispatch(changeComposing(true));
   }, [dispatch]);
+  const handleMascotKey = useCallback(
+    (event: React.KeyboardEvent) => {
+      if (blur && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        blur.toggle();
+      }
+    },
+    [blur],
+  );
 
   const handleLogoutClick = useCallback(
     (e: React.MouseEvent) => {
@@ -178,7 +189,22 @@ const Compose: React.FC<{ multiColumn: boolean }> = ({ multiColumn }) => {
           <div className='drawer__inner' onFocus={handleFocus}>
             <ComposeFormContainer />
 
-            <div className='drawer__inner__mastodon with-zig-zag-decoration'>
+            <div
+              className='drawer__inner__mastodon with-zig-zag-decoration'
+              role={blur ? 'button' : undefined}
+              tabIndex={blur ? 0 : undefined}
+              aria-pressed={blur?.blurred}
+              aria-label={
+                blur
+                  ? intl.formatMessage({
+                      id: 'deck.rules.blur',
+                      defaultMessage: 'Toggle blur in split columns',
+                    })
+                  : undefined
+              }
+              onClick={blur?.toggle}
+              onKeyDown={blur ? handleMascotKey : undefined}
+            >
               <img alt='' draggable='false' src={mascot ?? elephantUIPlane} />
             </div>
           </div>

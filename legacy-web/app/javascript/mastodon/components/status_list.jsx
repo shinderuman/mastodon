@@ -1,5 +1,5 @@
 import PropTypes from 'prop-types';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import ImmutablePureComponent from 'react-immutable-pure-component';
@@ -11,9 +11,10 @@ import { isNonStatusId } from 'mastodon/actions/timelines_typed';
 import { RegenerationIndicator } from 'mastodon/components/regeneration_indicator';
 import { InlineFollowSuggestions } from 'mastodon/features/home_timeline/components/inline_follow_suggestions';
 import { PinnedShowAllButton } from '@/mastodon/features/account_timeline/components/pinned_statuses';
-import { useDeckColumn, useDeckSplitView } from 'mastodon/features/ui/util/deck_context';
+import { useDeckColumn, useDeckSplitView, useDeckRules } from 'mastodon/features/ui/util/deck_context';
 import { partitionTimelineEntries } from 'mastodon/features/ui/util/deck_layout';
-import { useAppDispatch } from 'mastodon/store';
+import { evaluateDeckRules } from 'mastodon/features/ui/util/deck_rules';
+import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { StatusQuoteManager } from '../components/status_quoted';
 
@@ -49,6 +50,7 @@ class StatusList extends ImmutablePureComponent {
     className: PropTypes.string,
     splitIndex: PropTypes.number,
     splitCount: PropTypes.number,
+    presentations: PropTypes.instanceOf(Map),
   };
 
   static defaultProps = {
@@ -69,17 +71,17 @@ class StatusList extends ImmutablePureComponent {
   }
 
   render () {
-    const { statusIds, featuredStatusIds, onLoadMore, timelineId, statusProps, splitIndex, splitCount, ...other }  = this.props;
+    const { statusIds, featuredStatusIds, onLoadMore, timelineId, statusProps, splitIndex, splitCount, presentations, ...other }  = this.props;
     const { isLoading, isPartial } = other;
 
     if (isPartial) {
       return <RegenerationIndicator />;
     }
 
-    const entries = splitIndex == null ? statusIds.toArray().map((id, index) => ({ id, index })) : partitionTimelineEntries(
+    const entries = (splitIndex == null ? statusIds.toArray().map((id, index) => ({ id, index })) : partitionTimelineEntries(
       statusIds.toArray(), splitCount, splitIndex,
       id => id === TIMELINE_GAP ? 'gap' : isNonStatusId(id) ? 'other' : 'post',
-    );
+    )).filter(({ id }) => !presentations?.get(id)?.hidePost);
 
     let scrollableContent = (isLoading || entries.length > 0) ? (
       entries.map(({ id: statusId, index }) => {
@@ -106,6 +108,7 @@ class StatusList extends ImmutablePureComponent {
               scrollKey={this.props.scrollKey}
               showThread
               withCounters={this.props.withCounters}
+              deckPresentation={presentations?.get(statusId)}
               {...statusProps}
             />
           );
@@ -114,7 +117,7 @@ class StatusList extends ImmutablePureComponent {
     ) : null;
 
     if (scrollableContent && featuredStatusIds && (splitIndex == null || splitIndex === 0)) {
-      scrollableContent = featuredStatusIds.map(statusId => {
+      scrollableContent = featuredStatusIds.filter(statusId => !presentations?.get(statusId)?.hidePost).map(statusId => {
         if (statusId === TIMELINE_PINNED_VIEW_ALL) {
           return <PinnedShowAllButton key={TIMELINE_PINNED_VIEW_ALL} />
         }
@@ -126,6 +129,7 @@ class StatusList extends ImmutablePureComponent {
             contextType={timelineId}
             showThread
             withCounters={this.props.withCounters}
+            deckPresentation={presentations?.get(statusId)}
             {...statusProps} />
         );
       }).concat(scrollableContent);
@@ -148,6 +152,38 @@ export default function DeckStatusList(props) {
   const positions = deck?.count && props.onScrollToTop ? deck.scrollPositions : null;
   const scrollKey = splitIndex == null ? props.scrollKey : `${props.scrollKey}:split:${splitIndex}`;
   const timelineId = props.timelineId;
+  const rules = useDeckRules(deck?.uuid, splitIndex == null ? 'source' : `split:${splitIndex}`);
+  const statuses = useAppSelector(state => rules.length ? state.statuses : null);
+  const accounts = useAppSelector(state => rules.length ? state.accounts : null);
+  const evaluate = useMemo(() => {
+    const cache = new WeakMap();
+    return (status, acct) => {
+      const cached = cache.get(status);
+      if (cached?.acct === acct) return cached.presentation;
+      const media = status.get('media_attachments');
+      const presentation = evaluateDeckRules(rules, {
+        account: acct,
+        contentHtml: status.getIn(['translation', 'contentHtml']) || status.get('contentHtml') || '',
+        hasGallery: !!media?.size && (media.size > 1 || ['image', 'gifv', 'unknown'].includes(media.getIn([0, 'type']))),
+      });
+      cache.set(status, { acct, presentation });
+      return presentation;
+    };
+  }, [rules]);
+
+  const presentations = useMemo(() => {
+    if (!statuses || !accounts) return undefined;
+    const result = new Map();
+    props.statusIds.concat(props.featuredStatusIds ?? []).forEach(id => {
+      if (isNonStatusId(id)) return;
+      const base = statuses.get(id);
+      const status = statuses.get(base?.get('reblog')) || base;
+      if (!status?.get('account')) return;
+      const acct = accounts.get(status.get('account'))?.get('acct') || '';
+      result.set(id, evaluate(status, acct));
+    });
+    return result;
+  }, [accounts, evaluate, props.featuredStatusIds, props.statusIds, statuses]);
 
   const setTop = useCallback((top) => {
     if (!positions) return;
@@ -172,6 +208,7 @@ export default function DeckStatusList(props) {
     scrollKey={scrollKey}
     splitIndex={splitIndex}
     splitCount={deck?.count}
+    presentations={presentations}
     onScrollToTop={positions ? onScrollToTop : props.onScrollToTop}
     onScroll={positions ? onScroll : props.onScroll}
   />;

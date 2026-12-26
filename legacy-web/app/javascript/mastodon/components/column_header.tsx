@@ -14,12 +14,14 @@ import UnfoldMoreIcon from '@/material-icons/400-24px/unfold_more.svg?react';
 import type { IconProp } from 'mastodon/components/icon';
 import { Icon } from 'mastodon/components/icon';
 import { DeckColumnSettings } from 'mastodon/features/ui/components/deck_column_settings';
+import { DeckRuleSettings } from 'mastodon/features/ui/components/deck_rule_settings';
 import { ButtonInTabsBar } from 'mastodon/features/ui/util/columns_context';
 import {
   useColumnIndexContext,
   useDeckColumn,
   useDeckSplitView,
 } from 'mastodon/features/ui/util/deck_context';
+import { canSplitColumn } from 'mastodon/features/ui/util/deck_layout';
 import { useIdentity } from 'mastodon/identity_context';
 import { scrollTop } from 'mastodon/scroll';
 
@@ -122,6 +124,11 @@ export const ColumnHeader: React.FC<Props> = ({
   const deck = useDeckColumn();
   const splitView = useDeckSplitView();
   const showDeckSettings = !!(multiColumn && pinned && deck);
+  const showDeckRules = !!(
+    multiColumn &&
+    deck &&
+    (deck.columnType === 'ROUTE' || (pinned && canSplitColumn(deck.columnType)))
+  );
   const [collapsed, setCollapsed] = useState(true);
   const [animating, setAnimating] = useState(false);
 
@@ -187,12 +194,15 @@ export const ColumnHeader: React.FC<Props> = ({
 
   let extraContent, pinButton, moveButtons, backButton, collapseButton;
 
-  if (children || showDeckSettings) {
+  if (children || showDeckSettings || showDeckRules) {
     extraContent = (
       <div key='extra-content' className='column-header__collapsible__extra'>
         {children}
         {showDeckSettings && (
           <DeckColumnSettings uuid={deck.uuid} columnType={deck.columnType} />
+        )}
+        {showDeckRules && (
+          <DeckRuleSettings uuid={deck.uuid} splitCount={deck.count} />
         )}
       </div>
     );
@@ -263,7 +273,10 @@ export const ColumnHeader: React.FC<Props> = ({
     );
   }
 
-  if (signedIn && (children || showDeckSettings || (multiColumn && onPin))) {
+  if (
+    signedIn &&
+    (children || showDeckSettings || showDeckRules || (multiColumn && onPin))
+  ) {
     collapseButton = (
       <button
         className={collapsibleButtonClassName}

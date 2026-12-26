@@ -1,12 +1,15 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 
 import { createSelector } from '@reduxjs/toolkit';
 import type { Collection } from 'immutable';
 
 import type { RootState } from 'mastodon/store';
+import { useAppSelector } from 'mastodon/store';
 
 import type { DeckColumnDefinition, DeckLayout } from './deck_layout';
 import { normalizeDeckLayout } from './deck_layout';
+import type { DeckRuleScope } from './deck_rules';
+import { normalizeDeckRules } from './deck_rules';
 
 export const selectDeckColumns = createSelector(
   [
@@ -54,3 +57,27 @@ export const ColumnIndexContext = createContext(1);
 export const useDeckColumn = () => useContext(DeckColumnContext);
 export const useDeckSplitView = () => useContext(DeckSplitViewContext);
 export const useColumnIndexContext = () => useContext(ColumnIndexContext);
+
+export const DeckBlurContext = createContext<{
+  blurred: boolean;
+  toggle: () => void;
+} | null>(null);
+export const useDeckBlur = () => useContext(DeckBlurContext);
+
+export const useDeckRules = (
+  uuid: string | undefined,
+  scope: DeckRuleScope,
+) => {
+  const rules = useAppSelector((state) => {
+    if (!uuid) return undefined;
+    const settings = state.settings as Collection<string, unknown>;
+    const specific = settings.getIn(['deckRules', uuid, scope]) as
+      | Collection<number, unknown>
+      | undefined;
+    if (specific || !scope.startsWith('split:')) return specific;
+    return settings.getIn(['deckRules', uuid, 'split']) as
+      | Collection<number, unknown>
+      | undefined;
+  });
+  return useMemo(() => normalizeDeckRules(rules?.toJS()), [rules]);
+};

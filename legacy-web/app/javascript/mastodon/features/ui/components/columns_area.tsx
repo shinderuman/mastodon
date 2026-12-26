@@ -8,6 +8,7 @@ import {
 } from 'react';
 
 import classNames from 'classnames';
+import { useLocation } from 'react-router-dom';
 
 import { useAppSelector } from '@/mastodon/store';
 import { Footer } from 'mastodon/features/custom_homepage/components/footer';
@@ -31,6 +32,7 @@ import {
 import { useColumnsContext } from '../util/columns_context';
 import {
   ColumnIndexContext,
+  DeckBlurContext,
   DeckColumnContext,
   selectDeckColumns,
   selectDeckLayout,
@@ -151,6 +153,24 @@ export const ColumnsArea = forwardRef<
     children: React.ReactElement | React.ReactElement[];
   }
 >(({ children, minimalShell, singleColumn }, ref) => {
+  const { pathname } = useLocation();
+  const timelinePath = pathname.replace(/^\/deck(?=\/)/, '');
+  const routeContext = useMemo(() => {
+    if (
+      !/^\/(?:home|timelines\/home|public(?:\/local|\/remote)?|tags\/[^/]+|(?:timelines\/)?lists\/\d+|favourites|bookmarks)$/.test(
+        timelinePath,
+      )
+    )
+      return null;
+    return {
+      uuid: `route:${timelinePath}`,
+      columnType: 'ROUTE',
+      showSource: true,
+      count: 0,
+      targets: [],
+      scrollPositions: new Map<string, boolean>(),
+    };
+  }, [timelinePath]);
   const renderComposePanel = !useBreakpoint('full');
   const columns = useAppSelector(selectDeckColumns);
   const layout = useAppSelector(selectDeckLayout);
@@ -160,6 +180,17 @@ export const ColumnsArea = forwardRef<
   );
   const [splitElements, setSplitElements] = useState(
     () => new Map<string, HTMLElement>(),
+  );
+  const [blurred, setBlurred] = useState(false);
+  const toggleBlur = useCallback(() => {
+    setBlurred((value) => !value);
+  }, []);
+  const blurContext = useMemo(
+    () =>
+      Object.keys(layout.splits).length
+        ? { blurred, toggle: toggleBlur }
+        : null,
+    [blurred, layout.splits, toggleBlur],
   );
   const registerSplit = useCallback(
     (key: string, element: HTMLElement | null) => {
@@ -266,56 +297,61 @@ export const ColumnsArea = forwardRef<
   };
 
   return (
-    <main
-      className={classNames('columns-area', { unscrollable: isModalOpen })}
-      ref={ref}
-      tabIndex={isModalOpen ? undefined : 0}
-    >
-      {slots.map((slot) => {
-        switch (slot.kind) {
-          case 'column':
-            return renderColumn(slot.uuid);
-          case 'group': {
-            const { top, bottom, topPercent } = slot.group;
-            const compose = columns.some(
-              (column) =>
-                column.id === 'COMPOSE' && [top, bottom].includes(column.uuid),
-            );
-            return (
-              <div
-                key={`group:${deckGroupAnchor(slot.group)}`}
-                className={classNames('deck-column-group', {
-                  'deck-column-group--compose': compose,
-                })}
-                style={{
-                  gridTemplateRows: `minmax(0, ${topPercent}fr) minmax(0, ${100 - topPercent}fr)`,
-                }}
-              >
-                {renderColumn(top)}
-                {renderColumn(bottom)}
-              </div>
-            );
+    <DeckBlurContext.Provider value={blurContext}>
+      <main
+        className={classNames('columns-area', { unscrollable: isModalOpen })}
+        ref={ref}
+        tabIndex={isModalOpen ? undefined : 0}
+      >
+        {slots.map((slot) => {
+          switch (slot.kind) {
+            case 'column':
+              return renderColumn(slot.uuid);
+            case 'group': {
+              const { top, bottom, topPercent } = slot.group;
+              const compose = columns.some(
+                (column) =>
+                  column.id === 'COMPOSE' &&
+                  [top, bottom].includes(column.uuid),
+              );
+              return (
+                <div
+                  key={`group:${deckGroupAnchor(slot.group)}`}
+                  className={classNames('deck-column-group', {
+                    'deck-column-group--compose': compose,
+                  })}
+                  style={{
+                    gridTemplateRows: `minmax(0, ${topPercent}fr) minmax(0, ${100 - topPercent}fr)`,
+                  }}
+                >
+                  {renderColumn(top)}
+                  {renderColumn(bottom)}
+                </div>
+              );
+            }
+            case 'split': {
+              const key = splitSlotKey(slot.uuid, slot.index);
+              return (
+                <SplitSlot key={key} slotKey={key} register={registerSplit} />
+              );
+            }
+            case 'route':
+              return (
+                <ColumnIndexContext.Provider
+                  key='route'
+                  value={columnIndices.get('route') ?? 1}
+                >
+                  <DeckColumnContext.Provider value={routeContext}>
+                    {Children.map(children, (child) =>
+                      cloneElement(child, { multiColumn: true }),
+                    )}
+                  </DeckColumnContext.Provider>
+                </ColumnIndexContext.Provider>
+              );
           }
-          case 'split': {
-            const key = splitSlotKey(slot.uuid, slot.index);
-            return (
-              <SplitSlot key={key} slotKey={key} register={registerSplit} />
-            );
-          }
-          case 'route':
-            return (
-              <ColumnIndexContext.Provider
-                key='route'
-                value={columnIndices.get('route') ?? 1}
-              >
-                {Children.map(children, (child) =>
-                  cloneElement(child, { multiColumn: true }),
-                )}
-              </ColumnIndexContext.Provider>
-            );
-        }
-      })}
-    </main>
+        })}
+      </main>
+    </DeckBlurContext.Provider>
   );
 });
 

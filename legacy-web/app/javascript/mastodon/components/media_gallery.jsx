@@ -30,6 +30,7 @@ class Item extends PureComponent {
     displayWidth: PropTypes.number,
     visible: PropTypes.bool.isRequired,
     autoplay: PropTypes.bool,
+    hideBadges: PropTypes.bool,
   };
 
   static defaultProps = {
@@ -202,7 +203,7 @@ class Item extends PureComponent {
 
         {visible && thumbnail}
 
-        {visible && badges && (
+        {visible && badges && !this.props.hideBadges && (
           <div className='media-gallery__item__badges'>
             {badges}
           </div>
@@ -231,6 +232,8 @@ class MediaGallery extends PureComponent {
     autoplay: PropTypes.bool,
     onToggleVisibility: PropTypes.func,
     matchedFilters: PropTypes.arrayOf(PropTypes.string),
+    hideButton: PropTypes.bool,
+    hideBadges: PropTypes.bool,
   };
 
   state = {
@@ -301,7 +304,7 @@ class MediaGallery extends PureComponent {
   }
 
   render () {
-    const { media, lang, sensitive, defaultWidth, autoplay, matchedFilters } = this.props;
+    const { media, lang, sensitive, defaultWidth, autoplay, matchedFilters, hideButton, hideBadges } = this.props;
     const expandMedia = this.context;
     const visible = expandMedia || this.state.visible;
     const width = this.state.width || defaultWidth;
@@ -317,9 +320,9 @@ class MediaGallery extends PureComponent {
     const uncached = media.every(attachment => attachment.get('type') === 'unknown');
 
     if (fullSize) {
-      children = <Item standalone autoplay={autoplay} onClick={this.handleClick} attachment={media.get(0)} lang={lang} displayWidth={width} visible={visible} />;
+      children = <Item standalone autoplay={autoplay} onClick={this.handleClick} attachment={media.get(0)} lang={lang} displayWidth={width} visible={visible} hideBadges={hideBadges} />;
     } else {
-      children = media.map((attachment, i) => <Item key={attachment.get('id')} autoplay={autoplay} onClick={this.handleClick} attachment={attachment} index={i} lang={lang} size={size} displayWidth={width} visible={visible || uncached} />);
+      children = media.map((attachment, i) => <Item key={attachment.get('id')} autoplay={autoplay} onClick={this.handleClick} attachment={attachment} index={i} lang={lang} size={size} displayWidth={width} visible={visible || uncached} hideBadges={hideBadges} />);
     }
 
     return (
@@ -328,7 +331,7 @@ class MediaGallery extends PureComponent {
 
         {(!visible || uncached) && <SpoilerButton uncached={uncached} sensitive={!expandMedia && sensitive} onClick={this.handleOpen} matchedFilters={matchedFilters} />}
 
-        {(visible && !uncached) && (
+        {(visible && !uncached && !hideButton) && (
           <div className='media-gallery__actions'>
             <button className='media-gallery__actions__pill' onClick={this.handleOpen}><FormattedMessage id='media_gallery.hide' defaultMessage='Hide' /></button>
           </div>
