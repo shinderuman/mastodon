@@ -10,10 +10,10 @@ import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { useDeckRules, useDeckSplitView } from '../util/deck_context';
 import {
-  deckRuleTypes,
-  defaultDeckRule,
+  authorAndImageRuleTypes,
   expandedImageRules,
   imageTimelineRules,
+  setDeckRulesEnabled,
 } from '../util/deck_rules';
 import type { DeckRule, DeckRuleScope, DeckRuleType } from '../util/deck_rules';
 
@@ -34,6 +34,14 @@ const names = defineMessages({
     id: 'deck.rules.keep_posts_rendered',
     defaultMessage: 'Keep off-screen posts rendered',
   },
+  hideHashtagBar: {
+    id: 'deck.rules.hide_hashtag_bar',
+    defaultMessage: 'Hide hashtag bar',
+  },
+  hideActionBar: {
+    id: 'deck.rules.hide_action_bar',
+    defaultMessage: 'Hide post action bar',
+  },
   removeHideButtons: {
     id: 'deck.rules.remove_hide_buttons',
     defaultMessage: 'Hide media hide buttons',
@@ -42,9 +50,9 @@ const names = defineMessages({
     id: 'deck.rules.remove_alt_labels',
     defaultMessage: 'Hide media badges',
   },
-  removeLongText: {
-    id: 'deck.rules.remove_long_text',
-    defaultMessage: 'Hide long leading text',
+  hidePostText: {
+    id: 'deck.rules.hide_post_text',
+    defaultMessage: 'Hide post text and content warnings',
   },
   removeArticle: {
     id: 'deck.rules.remove_article',
@@ -58,6 +66,7 @@ const names = defineMessages({
 
 const displayRules = [
   'expandContentWarnings',
+  'hidePostText',
   'showGallery',
   'stackImages',
   'keepPostsRendered',
@@ -65,7 +74,8 @@ const displayRules = [
 const cleanupRules = [
   'removeHideButtons',
   'removeAltLabels',
-  'removeLongText',
+  'hideHashtagBar',
+  'hideActionBar',
   'removeArticle',
   'fetchOurtAI',
 ] as const;
@@ -75,8 +85,7 @@ const RuleCheckbox: React.FC<{
   rules: DeckRule[];
   disabled: boolean;
   onToggle: (type: DeckRuleType, enabled: boolean) => void;
-  onThreshold: (threshold: number) => void;
-}> = ({ type, rules, disabled, onToggle, onThreshold }) => {
+}> = ({ type, rules, disabled, onToggle }) => {
   const intl = useIntl();
   const matching = rules.filter((rule) => rule.type === type);
   const allAccounts = matching.find((rule) => rule.accounts.length === 0);
@@ -93,54 +102,28 @@ const RuleCheckbox: React.FC<{
     },
     [onToggle, type],
   );
-  const changeThreshold = useCallback(
-    (event: React.FocusEvent<HTMLInputElement>) => {
-      const threshold = event.target.valueAsNumber;
-      if (Number.isFinite(threshold) && threshold > 0)
-        onThreshold(Math.floor(threshold));
-    },
-    [onThreshold],
-  );
 
   return (
-    <>
-      <label className='deck-column-settings__check'>
-        <input
-          type='checkbox'
-          ref={setCheckbox}
-          checked={!!allAccounts}
-          disabled={disabled}
-          onChange={toggle}
-        />
-        <span>
-          {intl.formatMessage(names[type])}
-          {partial && (
-            <small className='deck-rule-legacy-scope'>
-              <FormattedMessage
-                id='deck.rules.legacy_scope'
-                defaultMessage='Selected accounts (existing setting)'
-              />
-            </small>
-          )}
-        </span>
-      </label>
-      {type === 'removeLongText' && allAccounts && (
-        <label className='deck-rule-threshold'>
-          <FormattedMessage
-            id='deck.rules.threshold'
-            defaultMessage='Minimum text length'
-          />
-          <input
-            key={allAccounts.threshold}
-            type='number'
-            min={1}
-            defaultValue={allAccounts.threshold ?? 120}
-            disabled={disabled}
-            onBlur={changeThreshold}
-          />
-        </label>
-      )}
-    </>
+    <label className='deck-column-settings__check'>
+      <input
+        type='checkbox'
+        ref={setCheckbox}
+        checked={!!allAccounts}
+        disabled={disabled}
+        onChange={toggle}
+      />
+      <span>
+        {intl.formatMessage(names[type])}
+        {partial && (
+          <small className='deck-rule-legacy-scope'>
+            <FormattedMessage
+              id='deck.rules.legacy_scope'
+              defaultMessage='Selected accounts (existing setting)'
+            />
+          </small>
+        )}
+      </span>
+    </label>
   );
 };
 
@@ -185,30 +168,31 @@ export const DeckRuleSettings: React.FC<{
   );
   const toggleRule = useCallback(
     (type: DeckRuleType, enabled: boolean) => {
-      const matching = rules.find((rule) => rule.type === type);
-      const next = rules.filter((rule) => rule.type !== type);
-      if (enabled) {
-        const index = next.findIndex(
-          (rule) =>
-            deckRuleTypes.indexOf(rule.type) > deckRuleTypes.indexOf(type),
-        );
-        next.splice(index < 0 ? next.length : index, 0, {
-          ...defaultDeckRule(type),
-          ...matching,
-          accounts: [],
-        });
-      }
-      saveRules(next);
+      saveRules(setDeckRulesEnabled(rules, [type], enabled));
     },
     [rules, saveRules],
   );
-  const changeThreshold = useCallback(
-    (threshold: number) => {
+  const authorAndImagesOnly = authorAndImageRuleTypes.every((type) =>
+    rules.some((rule) => rule.type === type && rule.accounts.length === 0),
+  );
+  const partiallyAuthorAndImagesOnly =
+    !authorAndImagesOnly &&
+    authorAndImageRuleTypes.some((type) =>
+      rules.some((rule) => rule.type === type),
+    );
+  const setAuthorAndImagesCheckbox = useCallback(
+    (element: HTMLInputElement | null) => {
+      if (element) element.indeterminate = partiallyAuthorAndImagesOnly;
+    },
+    [partiallyAuthorAndImagesOnly],
+  );
+  const toggleAuthorAndImages = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
       saveRules(
-        rules.map((rule) =>
-          rule.type === 'removeLongText' && !rule.accounts.length
-            ? { ...rule, threshold }
-            : rule,
+        setDeckRulesEnabled(
+          rules,
+          authorAndImageRuleTypes,
+          event.target.checked,
         ),
       );
     },
@@ -239,7 +223,6 @@ export const DeckRuleSettings: React.FC<{
       rules={rules}
       disabled={inherited}
       onToggle={toggleRule}
-      onThreshold={changeThreshold}
     />
   );
 
@@ -307,6 +290,19 @@ export const DeckRuleSettings: React.FC<{
           />
         </label>
       )}
+      <label className='deck-column-settings__check deck-display-settings__summary'>
+        <input
+          type='checkbox'
+          ref={setAuthorAndImagesCheckbox}
+          checked={authorAndImagesOnly}
+          disabled={inherited}
+          onChange={toggleAuthorAndImages}
+        />
+        <FormattedMessage
+          id='deck.rules.author_and_images_only'
+          defaultMessage='Show only the author and images'
+        />
+      </label>
       <div className='deck-display-settings__group'>
         <h4>
           <FormattedMessage

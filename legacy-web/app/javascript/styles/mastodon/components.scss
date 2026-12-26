@@ -3258,27 +3258,18 @@ a.account__display-name {
   }
 }
 
+.deck-column-settings label.deck-display-settings__summary {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-border-primary);
+  font-weight: 600;
+}
+
 .deck-display-settings__group {
   h4 {
     margin: 6px 0 4px;
     color: var(--color-text-secondary);
     font-size: 12px;
     font-weight: 600;
-  }
-
-  .deck-rule-threshold {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-    margin-inline-start: 25px;
-    margin-bottom: 4px;
-    font-size: 12px;
-    color: var(--color-text-secondary);
-
-    input {
-      width: 64px;
-    }
   }
 }
 

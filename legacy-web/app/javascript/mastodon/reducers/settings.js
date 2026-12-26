@@ -181,9 +181,20 @@ const migrateExpandedTagDisplay = state => {
   });
 };
 
+const migratePostTextRules = state => {
+  const existing = state.get('deckRules');
+  if (!existing) return state;
+
+  const migrated = existing.map(scopes => scopes.map(rules => rules?.map(rule =>
+    rule.get('type') === 'removeLongText' ? rule.set('type', 'hidePostText').remove('threshold') : rule,
+  )));
+
+  return existing.equals(migrated) ? state : state.set('deckRules', migrated).set('saved', false);
+};
+
 const hydrate = (state, settings, signedIn) => {
   const hydrated = cleanDeckLayout(state.mergeDeep(settings).update('columns', (val = defaultColumns) => val));
-  return signedIn ? migrateExpandedTagDisplay(hydrated) : hydrated;
+  return signedIn ? migratePostTextRules(migrateExpandedTagDisplay(hydrated)) : hydrated;
 };
 
 const moveColumn = (state, uuid, direction) => {

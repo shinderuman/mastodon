@@ -15,7 +15,6 @@ import { FilterWarning } from 'mastodon/components/filter_warning';
 import { Icon }  from 'mastodon/components/icon';
 import { PictureInPicturePlaceholder } from 'mastodon/components/picture_in_picture_placeholder';
 import { DeckPostDisplayContext } from 'mastodon/features/ui/util/deck_post_display';
-import { removeLongText } from 'mastodon/features/ui/util/deck_rules';
 import { withOptionalRouter, WithOptionalRouterPropTypes } from 'mastodon/utils/react_router';
 
 import Card from '../features/status/components/card';
@@ -51,7 +50,7 @@ const messages = defineMessages({
   quote_cancel: { id: 'status.quote.cancel', defaultMessage: 'Cancel quote' },
 });
 
-export const textForScreenReader = ({intl, status, rebloggedByText = false, isQuote = false}) => {
+export const textForScreenReader = ({intl, status, rebloggedByText = false, isQuote = false, hideText = false}) => {
   const displayName = status.getIn(['account', 'display_name']);
 
   const spoilerText = status.getIn(['translation', 'spoiler_text']) || status.get('spoiler_text');
@@ -61,11 +60,11 @@ export const textForScreenReader = ({intl, status, rebloggedByText = false, isQu
   const values = [
     isQuote ? intl.formatMessage(messages.quote_noun) : undefined,
     displayName.length === 0 ? status.getIn(['account', 'acct']).split('@')[0] : displayName,
-    spoilerText && status.get('hidden') ? spoilerText : contentText,
-    !!status.get('quote') ? intl.formatMessage(messages.contains_quote) : undefined,
+    !hideText && (spoilerText && status.get('hidden') ? spoilerText : contentText),
+    !hideText && !!status.get('quote') ? intl.formatMessage(messages.contains_quote) : undefined,
     intl.formatDate(status.get('created_at'), { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' }),
     status.getIn(['account', 'acct']),
-    rebloggedByText,
+    !hideText && rebloggedByText,
   ].filter(val => !!val);
 
   return values.join(', ');
@@ -479,8 +478,8 @@ class Status extends ImmutablePureComponent {
         <Hotkeys handlers={handlers} focusable={!unfocusable}>
           <div ref={this.handleRef} className={classNames('status__wrapper', { focusable: !this.props.muted })} tabIndex={unfocusable ? null : 0}>
             <span>{status.getIn(['account', 'display_name']) || status.getIn(['account', 'username'])}</span>
-            {status.get('spoiler_text').length > 0 && (<span>{status.get('spoiler_text')}</span>)}
-            {normallyExpanded && <span>{status.get('content')}</span>}
+            {!display.hidePostText && status.get('spoiler_text').length > 0 && (<span>{status.get('spoiler_text')}</span>)}
+            {!display.hidePostText && normallyExpanded && <span>{status.get('content')}</span>}
           </div>
         </Hotkeys>
       );
@@ -564,7 +563,7 @@ class Status extends ImmutablePureComponent {
           </Bundle>
         );
       }
-    } else if (status.get('card') && !status.get('quote')) {
+    } else if (!display.hidePostText && status.get('card') && !status.get('quote')) {
       const cardUrl = status.getIn(['card', 'url']);
 
       const taggedCollection = (
@@ -582,7 +581,7 @@ class Status extends ImmutablePureComponent {
           />
         );
       }
-    } else if (status.get('tagged_collections').size && !status.get('quote')) {
+    } else if (!display.hidePostText && status.get('tagged_collections').size && !status.get('quote')) {
       const firstLinkedCollection = status.get('tagged_collections').first();
       if (firstLinkedCollection) {
         media = (
@@ -597,10 +596,8 @@ class Status extends ImmutablePureComponent {
     }
 
     const {statusContentProps, hashtagBar} = getHashtagBarForStatus(status);
-    for (const threshold of deckPresentation?.longTextThresholds ?? []) {
-      statusContentProps.statusContent = removeLongText(statusContentProps.statusContent, threshold);
-    }
-    const expanded = display.expandContentWarnings || normallyExpanded;
+    const expanded = display.expandContentWarnings || normallyExpanded ||
+      (display.hidePostText && (!matchedFilters || this.state.showDespiteFilter));
 
     const header = this.props.headerRenderFn
       ? this.props.headerRenderFn({ status, account, avatarSize, messages, onHeaderClick: this.handleHeaderClick, featured })
@@ -615,8 +612,8 @@ class Status extends ImmutablePureComponent {
 
     return (
       <Hotkeys handlers={handlers} focusable={!unfocusable}>
-        <div className={classNames('status__wrapper', `status__wrapper-${status.get('visibility')}`, { 'status__wrapper-reply': !!status.get('in_reply_to_id'), 'status__wrapper--in-thread': !!rootId, unread, focusable: !this.props.muted })} tabIndex={this.props.muted || unfocusable ? null : 0} data-featured={featured ? 'true' : null} aria-label={textForScreenReader({intl, status, rebloggedByText, isQuote: isQuotedPost})} ref={this.handleRef} data-nosnippet={status.getIn(['account', 'noindex'], true) || undefined}>
-          {!skipPrepend && prepend}
+        <div className={classNames('status__wrapper', `status__wrapper-${status.get('visibility')}`, { 'status__wrapper-reply': !!status.get('in_reply_to_id'), 'status__wrapper--in-thread': !!rootId, unread, focusable: !this.props.muted })} tabIndex={this.props.muted || unfocusable ? null : 0} data-featured={featured ? 'true' : null} aria-label={textForScreenReader({intl, status, rebloggedByText, isQuote: isQuotedPost, hideText: display.hidePostText})} ref={this.handleRef} data-nosnippet={status.getIn(['account', 'noindex'], true) || undefined}>
+          {!display.hidePostText && !skipPrepend && prepend}
 
           <div
             className={
@@ -636,29 +633,31 @@ class Status extends ImmutablePureComponent {
 
             {header}
 
-            {matchedFilters && <FilterWarning title={matchedFilters.join(', ')} expanded={this.state.showDespiteFilter} onClick={this.handleFilterToggle} />}
+            {!display.hidePostText && matchedFilters && <FilterWarning title={matchedFilters.join(', ')} expanded={this.state.showDespiteFilter} onClick={this.handleFilterToggle} />}
 
-            {(!matchedFilters || this.state.showDespiteFilter) && <ContentWarning status={status} expanded={expanded} onClick={this.handleExpandedToggle} />}
+            {!display.hidePostText && (!matchedFilters || this.state.showDespiteFilter) && <ContentWarning status={status} expanded={expanded} onClick={this.handleExpandedToggle} />}
 
             {expanded && (
               <>
-                <StatusContent
-                  status={status}
-                  onClick={this.handleClick}
-                  onTranslate={this.handleTranslate}
-                  collapsible
-                  onCollapsedToggle={this.handleCollapsedToggle}
-                  {...statusContentProps}
-                />
+                {!display.hidePostText && (
+                  <StatusContent
+                    status={status}
+                    onClick={this.handleClick}
+                    onTranslate={this.handleTranslate}
+                    collapsible
+                    onCollapsedToggle={this.handleCollapsedToggle}
+                    {...statusContentProps}
+                  />
+                )}
 
                 {media}
-                {hashtagBar}
+                {!display.hideHashtagBar && hashtagBar}
 
-                {children}
+                {!display.hidePostText && children}
               </>
             )}
 
-            {(showActions && !isQuotedPost) &&
+            {(showActions && !isQuotedPost && !display.hideActionBar) &&
               <StatusActionBar scrollKey={scrollKey} status={status} account={account}  {...other} />
             }
           </div>

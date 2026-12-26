@@ -20,7 +20,7 @@ export function hydrateStore(rawState) {
       type: STORE_HYDRATE,
       state,
     });
-    if (rawState.meta?.me && !rawState.settings?.expandedTagDisplayMigrated) {
+    if (rawState.meta?.me) {
       dispatch(saveSettings());
     }
 
