@@ -242,7 +242,9 @@ export const ColumnsArea = forwardRef<
             <TabsBarPortal />
           </div>
 
-          <div className='columns-area columns-area--mobile'>{children}</div>
+          <DeckColumnContext.Provider value={routeContext}>
+            <div className='columns-area columns-area--mobile'>{children}</div>
+          </DeckColumnContext.Provider>
         </main>
 
         <CollapsibleNavigationPanel />

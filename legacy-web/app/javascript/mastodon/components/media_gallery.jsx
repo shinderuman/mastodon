@@ -15,7 +15,7 @@ import { Blurhash } from 'mastodon/components/blurhash';
 import { SpoilerButton } from 'mastodon/components/spoiler_button';
 import { formatTime } from 'mastodon/features/video';
 
-import { ExpandedHashtagTimelineContext } from '../hashtag_timeline';
+import { DeckPostDisplayContext } from '../features/ui/util/deck_post_display';
 import { autoPlayGif, displayMedia, useBlurhash } from '../initial_state';
 
 class Item extends PureComponent {
@@ -217,7 +217,7 @@ class Item extends PureComponent {
 
 class MediaGallery extends PureComponent {
 
-  static contextType = ExpandedHashtagTimelineContext;
+  static contextType = DeckPostDisplayContext;
 
   static propTypes = {
     sensitive: PropTypes.bool,
@@ -305,14 +305,14 @@ class MediaGallery extends PureComponent {
 
   render () {
     const { media, lang, sensitive, defaultWidth, autoplay, matchedFilters, hideButton, hideBadges } = this.props;
-    const expandMedia = this.context;
+    const { showGallery: expandMedia, stackImages } = this.context;
     const visible = expandMedia || this.state.visible;
     const width = this.state.width || defaultWidth;
 
     let children;
 
     const fullSize = this.isFullSizeEligible();
-    const style = expandMedia ? { display: 'block' } : {
+    const style = stackImages ? { display: 'block' } : {
       aspectRatio: fullSize ? `${media.getIn([0, 'meta', 'small', 'aspect'])}` : '3 / 2',
     };
 

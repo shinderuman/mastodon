@@ -3,6 +3,7 @@ import { fromJS, isIndexed } from 'immutable';
 import { hydrateCompose } from './compose';
 import { importFetchedAccounts } from './importer';
 import { hydrateSearch } from './search';
+import { saveSettings } from './settings';
 
 export const STORE_HYDRATE = 'STORE_HYDRATE';
 export const STORE_HYDRATE_LAZY = 'STORE_HYDRATE_LAZY';
@@ -19,6 +20,9 @@ export function hydrateStore(rawState) {
       type: STORE_HYDRATE,
       state,
     });
+    if (rawState.meta?.me && !rawState.settings?.expandedTagDisplayMigrated) {
+      dispatch(saveSettings());
+    }
 
     dispatch(hydrateCompose());
     dispatch(hydrateSearch());

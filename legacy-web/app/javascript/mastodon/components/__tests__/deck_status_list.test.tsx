@@ -19,7 +19,7 @@ vi.mock('../status_quoted', () => ({
   }: {
     id: string;
     deckPresentation?: DeckPostPresentation;
-  }) => <div data-expand={deckPresentation?.expandPosts}>{id}</div>,
+  }) => <div data-expand={deckPresentation?.expandContentWarnings}>{id}</div>,
 }));
 
 vi.mock('../scrollable_list', () => ({
@@ -35,7 +35,7 @@ it('partitions posts before applying lane-specific rules and keeps the source in
     settings: fromJS({
       deckRules: {
         ai: {
-          source: [{ type: 'expandPosts', accounts: [] }],
+          source: [{ type: 'expandContentWarnings', accounts: [] }],
           split: [{ type: 'removeArticle', accounts: [] }],
           'split:1': [],
         },

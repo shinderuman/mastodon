@@ -11,14 +11,27 @@ import { useDeckRules, useDeckSplitView } from '../util/deck_context';
 import {
   deckRuleTypes,
   defaultDeckRule,
+  expandedImageRules,
   imageTimelineRules,
 } from '../util/deck_rules';
 import type { DeckRule, DeckRuleScope, DeckRuleType } from '../util/deck_rules';
 
 const names = defineMessages({
-  expandPosts: {
-    id: 'deck.rules.expand_posts',
+  expandContentWarnings: {
+    id: 'deck.rules.expand_content_warnings',
     defaultMessage: 'Expand content warnings',
+  },
+  showGallery: {
+    id: 'deck.rules.show_gallery',
+    defaultMessage: 'Always show gallery media',
+  },
+  stackImages: {
+    id: 'deck.rules.stack_images',
+    defaultMessage: 'Stack images vertically',
+  },
+  keepPostsRendered: {
+    id: 'deck.rules.keep_posts_rendered',
+    defaultMessage: 'Keep off-screen posts rendered',
   },
   removeHideButtons: {
     id: 'deck.rules.remove_hide_buttons',
@@ -212,7 +225,7 @@ export const DeckRuleSettings: React.FC<{
         changeSetting(
           ['deckRules', uuid],
           fromJS({
-            source: [defaultDeckRule('expandPosts')],
+            source: expandedImageRules(),
             split: imageTimelineRules(),
           }),
         ),

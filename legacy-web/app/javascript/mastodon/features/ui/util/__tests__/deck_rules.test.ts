@@ -43,7 +43,10 @@ describe('deck display rules', () => {
   it('keeps native galleries and OurtAI links, hiding text-only posts', () => {
     const rules = imageTimelineRules();
     expect(evaluateDeckRules(rules, post)).toEqual({
-      expandPosts: true,
+      expandContentWarnings: true,
+      showGallery: true,
+      stackImages: true,
+      keepPostsRendered: true,
       hideMediaButtons: true,
       hideAltLabels: true,
       longTextThresholds: [120],

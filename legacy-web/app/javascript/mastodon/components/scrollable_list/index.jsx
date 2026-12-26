@@ -13,6 +13,7 @@ import { ScrollContainer } from 'mastodon/containers/scroll_container';
 
 import IntersectionObserverArticleContainer from '../../containers/intersection_observer_article_container';
 import { attachFullscreenListener, detachFullscreenListener, isFullscreen } from '../../features/ui/util/fullscreen';
+import { DeckPostDisplayContext, defaultDeckPostDisplay } from '../../features/ui/util/deck_post_display';
 import IntersectionObserverWrapper from '../../features/ui/util/intersection_observer_wrapper';
 
 import { LoadMore } from '../load_more';
@@ -39,15 +40,19 @@ const mapStateToProps = (state, { scrollKey }) => {
 const IOArticleContainerWrapper = ({id, index, listLength, intersectionObserverWrapper, trackScroll, scrollKey, children}) => {
   const location = useLocation();
 
-  return (<IntersectionObserverArticleContainer
-    id={id}
-    index={index}
-    listLength={listLength}
-    intersectionObserverWrapper={intersectionObserverWrapper}
-    saveHeightKey={trackScroll ? `${location.key}:${scrollKey}` : null}
-  >
-    {children}
-  </IntersectionObserverArticleContainer>);
+  return (
+    <DeckPostDisplayContext.Provider value={children?.props?.deckPresentation ?? defaultDeckPostDisplay}>
+      <IntersectionObserverArticleContainer
+        id={id}
+        index={index}
+        listLength={listLength}
+        intersectionObserverWrapper={intersectionObserverWrapper}
+        saveHeightKey={trackScroll ? `${location.key}:${scrollKey}` : null}
+      >
+        {children}
+      </IntersectionObserverArticleContainer>
+    </DeckPostDisplayContext.Provider>
+  );
 };
 
 IOArticleContainerWrapper.propTypes =  {

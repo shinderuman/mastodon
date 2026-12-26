@@ -14,7 +14,7 @@ import { ContentWarning } from 'mastodon/components/content_warning';
 import { FilterWarning } from 'mastodon/components/filter_warning';
 import { Icon }  from 'mastodon/components/icon';
 import { PictureInPicturePlaceholder } from 'mastodon/components/picture_in_picture_placeholder';
-import { ExpandedHashtagTimelineContext } from 'mastodon/hashtag_timeline';
+import { DeckPostDisplayContext } from 'mastodon/features/ui/util/deck_post_display';
 import { removeLongText } from 'mastodon/features/ui/util/deck_rules';
 import { withOptionalRouter, WithOptionalRouterPropTypes } from 'mastodon/utils/react_router';
 
@@ -384,13 +384,13 @@ class Status extends ImmutablePureComponent {
 
   render () {
     return (
-      <ExpandedHashtagTimelineContext.Consumer>
+      <DeckPostDisplayContext.Consumer>
         {this.renderStatus}
-      </ExpandedHashtagTimelineContext.Consumer>
+      </DeckPostDisplayContext.Consumer>
     );
   }
 
-  renderStatus = (expandContent) => {
+  renderStatus = (display) => {
     const {
       intl,
       hidden,
@@ -600,8 +600,7 @@ class Status extends ImmutablePureComponent {
     for (const threshold of deckPresentation?.longTextThresholds ?? []) {
       statusContentProps.statusContent = removeLongText(statusContentProps.statusContent, threshold);
     }
-    const expanded = expandContent || normallyExpanded ||
-      (deckPresentation?.expandPosts && (!matchedFilters || this.state.showDespiteFilter));
+    const expanded = display.expandContentWarnings || normallyExpanded;
 
     const header = this.props.headerRenderFn
       ? this.props.headerRenderFn({ status, account, avatarSize, messages, onHeaderClick: this.handleHeaderClick, featured })

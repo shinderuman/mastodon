@@ -5,12 +5,12 @@ import { IntlProvider } from 'react-intl';
 import { act, render } from '@testing-library/react';
 import { fromJS } from 'immutable';
 
-import { ExpandedHashtagTimelineContext } from '../../hashtag_timeline';
+import { DeckPostDisplayContext } from '../../features/ui/util/deck_post_display';
 
 import MediaGallery from '../media_gallery';
 import IntersectionObserverArticle from '../scrollable_list/intersection_observer_article';
 
-test('the expanded hashtag shows sensitive images on the first render', () => {
+test('the configured native display rules show sensitive images on the first render', () => {
   const media = fromJS([
     { id: '1', type: 'image', preview_url: '/preview-1.png', url: '/image-1.png' },
     { id: '2', type: 'image', preview_url: '/preview-2.png', url: '/image-2.png' },
@@ -19,9 +19,9 @@ test('the expanded hashtag shows sensitive images on the first render', () => {
 
   const { container, rerender } = render(
     <IntlProvider locale='en'>
-      <ExpandedHashtagTimelineContext.Provider value>
+      <DeckPostDisplayContext.Provider value={{ showGallery: true, stackImages: true }}>
         {gallery}
-      </ExpandedHashtagTimelineContext.Provider>
+      </DeckPostDisplayContext.Provider>
     </IntlProvider>,
   );
 
@@ -32,9 +32,9 @@ test('the expanded hashtag shows sensitive images on the first render', () => {
 
   rerender(
     <IntlProvider locale='en'>
-      <ExpandedHashtagTimelineContext.Provider value={false}>
+      <DeckPostDisplayContext.Provider value={{}}>
         {gallery}
-      </ExpandedHashtagTimelineContext.Provider>
+      </DeckPostDisplayContext.Provider>
     </IntlProvider>,
   );
 
@@ -42,27 +42,27 @@ test('the expanded hashtag shows sensitive images on the first render', () => {
   expect(galleryElement.querySelectorAll('img')).toHaveLength(0);
 });
 
-test('the expanded hashtag skips idle hiding but can still use a cached article height', () => {
+test('the keep-rendered rule skips idle hiding but can still use a cached article height', () => {
   const ref = createRef();
   const observer = { observe: vi.fn(), unobserve: vi.fn() };
 
   const { getByText, rerender } = render(
-    <ExpandedHashtagTimelineContext.Provider value>
+    <DeckPostDisplayContext.Provider value={{ keepPostsRendered: true }}>
       <IntersectionObserverArticle ref={ref} id='1' intersectionObserverWrapper={observer}>
         <span>Post</span>
       </IntersectionObserverArticle>
-    </ExpandedHashtagTimelineContext.Provider>,
+    </DeckPostDisplayContext.Provider>,
   );
 
   act(() => ref.current.setState({ isIntersecting: false, isHidden: true }));
   expect(getByText('Post').hidden).toBe(false);
 
   rerender(
-    <ExpandedHashtagTimelineContext.Provider value>
+    <DeckPostDisplayContext.Provider value={{ keepPostsRendered: true }}>
       <IntersectionObserverArticle ref={ref} id='1' cachedHeight={100} intersectionObserverWrapper={observer}>
         <span>Post</span>
       </IntersectionObserverArticle>
-    </ExpandedHashtagTimelineContext.Provider>,
+    </DeckPostDisplayContext.Provider>,
   );
 
   expect(getByText('Post').hidden).toBe(true);

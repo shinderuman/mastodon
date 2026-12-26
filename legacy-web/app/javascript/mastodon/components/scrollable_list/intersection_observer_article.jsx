@@ -3,7 +3,7 @@ import { cloneElement, Component } from 'react';
 
 import getRectFromEntry from '../../features/ui/util/get_rect_from_entry';
 import scheduleIdleTask from '../../features/ui/util/schedule_idle_task';
-import { ExpandedHashtagTimelineContext } from '../../hashtag_timeline';
+import { DeckPostDisplayContext } from '../../features/ui/util/deck_post_display';
 import { Article } from './components';
 
 // Diff these props in the "unrendered" state
@@ -11,7 +11,7 @@ const updateOnPropsForUnrendered = ['id', 'index', 'listLength', 'cachedHeight']
 
 export default class IntersectionObserverArticle extends Component {
 
-  static contextType = ExpandedHashtagTimelineContext;
+  static contextType = DeckPostDisplayContext;
 
   static propTypes = {
     intersectionObserverWrapper: PropTypes.object.isRequired,
@@ -28,8 +28,8 @@ export default class IntersectionObserverArticle extends Component {
     isHidden: false, // set to true in requestIdleCallback to trigger un-render
   };
 
-  isUnrendered (props, state, expandContent) {
-    return !state.isIntersecting && (!!props.cachedHeight || (!expandContent && state.isHidden));
+  isUnrendered (props, state, display) {
+    return !state.isIntersecting && (!!props.cachedHeight || (!display.keepPostsRendered && state.isHidden));
   }
 
   shouldComponentUpdate (nextProps, nextState, nextContext) {

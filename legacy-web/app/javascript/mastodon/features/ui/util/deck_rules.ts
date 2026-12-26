@@ -1,5 +1,8 @@
 export const deckRuleTypes = [
-  'expandPosts',
+  'expandContentWarnings',
+  'showGallery',
+  'stackImages',
+  'keepPostsRendered',
   'removeHideButtons',
   'removeAltLabels',
   'removeLongText',
@@ -16,8 +19,14 @@ export interface DeckRule {
   threshold?: number;
 }
 
-export interface DeckPostPresentation {
-  expandPosts?: boolean;
+export interface DeckPostDisplay {
+  expandContentWarnings?: boolean;
+  showGallery?: boolean;
+  stackImages?: boolean;
+  keepPostsRendered?: boolean;
+}
+
+export interface DeckPostPresentation extends DeckPostDisplay {
   hideMediaButtons?: boolean;
   hideAltLabels?: boolean;
   longTextThresholds?: number[];
@@ -38,6 +47,18 @@ export function defaultDeckRule(type: DeckRuleType): DeckRule {
 }
 
 export const imageTimelineRules = () => deckRuleTypes.map(defaultDeckRule);
+
+// These were previously enabled together by the expanded hashtag context.
+// Keep them available as independent display options.
+export const expandedImageRules = () =>
+  (
+    [
+      'expandContentWarnings',
+      'showGallery',
+      'stackImages',
+      'keepPostsRendered',
+    ] as const
+  ).map(defaultDeckRule);
 
 export function normalizeDeckRules(value: unknown): DeckRule[] {
   if (!Array.isArray(value)) return [];
@@ -112,8 +133,17 @@ type RuleHandler = (
 // Additional handlers can be registered here, with the rule ID and options
 // saved in web_settings. Only the view is changed; the shared post remains intact.
 const ruleHandlers: Record<DeckRuleType, RuleHandler> = {
-  expandPosts: (_, __, presentation) => {
-    presentation.expandPosts = true;
+  expandContentWarnings: (_, __, presentation) => {
+    presentation.expandContentWarnings = true;
+  },
+  showGallery: (_, __, presentation) => {
+    presentation.showGallery = true;
+  },
+  stackImages: (_, __, presentation) => {
+    presentation.stackImages = true;
+  },
+  keepPostsRendered: (_, __, presentation) => {
+    presentation.keepPostsRendered = true;
   },
   removeHideButtons: (_, __, presentation) => {
     presentation.hideMediaButtons = true;

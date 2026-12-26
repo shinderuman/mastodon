@@ -125,9 +125,9 @@ export const ColumnHeader: React.FC<Props> = ({
   const splitView = useDeckSplitView();
   const showDeckSettings = !!(multiColumn && pinned && deck);
   const showDeckRules = !!(
-    multiColumn &&
     deck &&
-    (deck.columnType === 'ROUTE' || (pinned && canSplitColumn(deck.columnType)))
+    (deck.columnType === 'ROUTE' ||
+      (multiColumn && pinned && canSplitColumn(deck.columnType)))
   );
   const [collapsed, setCollapsed] = useState(true);
   const [animating, setAnimating] = useState(false);

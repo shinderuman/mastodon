@@ -1,4 +1,4 @@
-import { Map as ImmutableMap, fromJS } from 'immutable';
+import { Map as ImmutableMap, List as ImmutableList, fromJS } from 'immutable';
 
 import { COLUMN_ADD, COLUMN_REMOVE, COLUMN_MOVE, COLUMN_PARAMS_CHANGE } from '../actions/columns';
 import { COMPOSE_LANGUAGE_CHANGE } from '../actions/compose';
@@ -8,6 +8,8 @@ import { NOTIFICATIONS_FILTER_SET } from '../actions/notifications';
 import { SETTING_CHANGE, SETTING_SAVE } from '../actions/settings';
 import { STORE_HYDRATE } from '../actions/store';
 import { moveDeckColumn, normalizeDeckLayout } from '../features/ui/util/deck_layout';
+import { expandedImageRules } from '../features/ui/util/deck_rules';
+import { expandedHashtagTimeline } from '../hashtag_timeline';
 import { uuid } from '../uuid';
 
 const initialState = ImmutableMap({
@@ -144,7 +146,45 @@ const cleanDeckLayout = state => {
   )));
 };
 
-const hydrate = (state, settings) => cleanDeckLayout(state.mergeDeep(settings).update('columns', (val = defaultColumns) => val));
+// Convert the former implicit tag display settings into editable web settings
+// once, including existing independent split views. Subsequent edits are kept.
+const migrateExpandedTagDisplay = state => {
+  if (state.get('expandedTagDisplayMigrated')) return state;
+
+  const legacyTag = expandedHashtagTimeline.tag;
+  const pinnedColumns = state.get('columns').filter(column =>
+    column.get('id') === 'HASHTAG' && column.getIn(['params', 'id']) === legacyTag,
+  );
+  const route = `route:/tags/${encodeURIComponent(legacyTag)}`;
+  const targets = pinnedColumns.map(column => column.get('uuid')).push(route);
+  const defaults = fromJS(expandedImageRules());
+
+  return state.withMutations(map => {
+    map.update('deckRules', ImmutableMap(), columns => columns.map(scopes => scopes.map(rules =>
+      rules.map(rule => rule.get('type') === 'expandPosts' ? rule.set('type', 'expandContentWarnings') : rule),
+    )));
+    targets.forEach(uuid => {
+      const scopes = uuid === route ? ImmutableList(['source']) :
+        map.getIn(['deckRules', uuid], ImmutableMap()).keySeq()
+          .filter(scope => scope.startsWith('split:')).toList().push('source', 'split');
+      scopes.forEach(scope => {
+        map.updateIn(['deckRules', uuid, scope], ImmutableList(), rules =>
+          rules.concat(defaults.filter(rule => !rules.some(existing =>
+            existing.get('type') === rule.get('type') &&
+            existing.get('accounts', ImmutableList()).isEmpty(),
+          ))),
+        );
+      });
+    });
+
+    map.set('expandedTagDisplayMigrated', true).set('saved', false);
+  });
+};
+
+const hydrate = (state, settings, signedIn) => {
+  const hydrated = cleanDeckLayout(state.mergeDeep(settings).update('columns', (val = defaultColumns) => val));
+  return signedIn ? migrateExpandedTagDisplay(hydrated) : hydrated;
+};
 
 const moveColumn = (state, uuid, direction) => {
   const columns = state.get('columns');
@@ -182,7 +222,7 @@ const filterDeadListColumns = (state, listId) => {
 export default function settings(state = initialState, action) {
   switch(action.type) {
   case STORE_HYDRATE:
-    return hydrate(state, action.state.get('settings'));
+    return hydrate(state, action.state.get('settings'), !!action.state.getIn(['meta', 'me']));
   case NOTIFICATIONS_FILTER_SET:
   case SETTING_CHANGE:
     return state
