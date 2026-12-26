@@ -3061,6 +3061,63 @@ a.account__display-name {
   }
 }
 
+.deck-split-slot {
+  display: contents;
+}
+
+.deck-column-group {
+  display: grid;
+  flex: 0 0 365px;
+  width: 365px;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+
+  &--compose {
+    flex-basis: 350px;
+    width: 350px;
+  }
+
+  > .column,
+  > .drawer {
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    overflow: hidden;
+  }
+}
+
+.deck-column-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  select,
+  input[type='number'],
+  input[type='text'] {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+    padding: 6px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: 4px;
+    background: var(--color-bg-primary);
+    color: var(--color-text-primary);
+    font: inherit;
+  }
+
+  label.deck-column-settings__check {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
 .ui__navigation-bar {
   position: fixed;
   bottom: 0;

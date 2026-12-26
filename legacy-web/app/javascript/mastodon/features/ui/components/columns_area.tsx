@@ -1,15 +1,13 @@
 import {
   Children,
   cloneElement,
-  createContext,
   forwardRef,
   useCallback,
-  useContext,
+  useMemo,
+  useState,
 } from 'react';
 
 import classNames from 'classnames';
-
-import type { List, Record } from 'immutable';
 
 import { useAppSelector } from '@/mastodon/store';
 import { Footer } from 'mastodon/features/custom_homepage/components/footer';
@@ -31,6 +29,22 @@ import {
   Directory,
 } from '../util/async-components';
 import { useColumnsContext } from '../util/columns_context';
+import {
+  ColumnIndexContext,
+  DeckColumnContext,
+  selectDeckColumns,
+  selectDeckLayout,
+} from '../util/deck_context';
+import type { DeckSplitTarget } from '../util/deck_context';
+import {
+  buildDeckLayout,
+  deckGroupAnchor,
+  splitSlotKey,
+} from '../util/deck_layout';
+import type {
+  DeckColumnDefinition,
+  DeckColumnSplit,
+} from '../util/deck_layout';
 
 import Bundle from './bundle';
 import { BundleColumnError } from './bundle_column_error';
@@ -68,20 +82,66 @@ const TabsBarPortal = () => {
   return <div id='tabs-bar__portal' ref={setRef} />;
 };
 
-export const ColumnIndexContext = createContext(1);
-export const useColumnIndexContext = () => useContext(ColumnIndexContext);
-
-interface Column {
-  uuid: string;
-  id: keyof typeof componentMap;
-  params?: null | Record<{ other?: unknown }>;
-}
-
 type FetchedComponent = React.FC<{
   columnId?: string;
   multiColumn?: boolean;
   params: unknown;
 }>;
+
+const DeckColumn: React.FC<{
+  column: DeckColumnDefinition;
+  columnIndex: number;
+  split?: DeckColumnSplit;
+  targets: DeckSplitTarget[];
+}> = ({ column, columnIndex, split, targets }) => {
+  const [scrollPositions] = useState(() => new Map<string, boolean>());
+  const context = useMemo(
+    () => ({
+      uuid: column.uuid,
+      columnType: column.id,
+      showSource: split?.showSource !== false,
+      count: split?.count ?? 0,
+      targets,
+      scrollPositions,
+    }),
+    [column.uuid, column.id, split, targets, scrollPositions],
+  );
+
+  return (
+    <ColumnIndexContext.Provider value={columnIndex}>
+      <DeckColumnContext.Provider value={context}>
+        <Bundle
+          fetchComponent={componentMap[column.id as keyof typeof componentMap]}
+          loading={renderLoading(column.id)}
+          error={ErrorComponent}
+        >
+          {(SpecificComponent: FetchedComponent) => (
+            <SpecificComponent
+              columnId={column.uuid}
+              params={column.params ?? null}
+              multiColumn
+              {...column.params?.other}
+            />
+          )}
+        </Bundle>
+      </DeckColumnContext.Provider>
+    </ColumnIndexContext.Provider>
+  );
+};
+
+const SplitSlot: React.FC<{
+  slotKey: string;
+  register: (key: string, element: HTMLElement | null) => void;
+}> = ({ slotKey, register }) => {
+  const setRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      register(slotKey, element);
+    },
+    [register, slotKey],
+  );
+
+  return <div className='deck-split-slot' ref={setRef} />;
+};
 
 export const ColumnsArea = forwardRef<
   HTMLDivElement,
@@ -92,10 +152,27 @@ export const ColumnsArea = forwardRef<
   }
 >(({ children, minimalShell, singleColumn }, ref) => {
   const renderComposePanel = !useBreakpoint('full');
-  const columns = useAppSelector((state) =>
-    (state.settings as Record<{ columns: List<Record<Column>> }>).get(
-      'columns',
-    ),
+  const columns = useAppSelector(selectDeckColumns);
+  const layout = useAppSelector(selectDeckLayout);
+  const slots = useMemo(
+    () => buildDeckLayout(columns, layout),
+    [columns, layout],
+  );
+  const [splitElements, setSplitElements] = useState(
+    () => new Map<string, HTMLElement>(),
+  );
+  const registerSplit = useCallback(
+    (key: string, element: HTMLElement | null) => {
+      setSplitElements((current) => {
+        if (element === current.get(key) || (!element && !current.has(key)))
+          return current;
+        const next = new Map(current);
+        if (element) next.set(key, element);
+        else next.delete(key);
+        return next;
+      });
+    },
+    [],
   );
   const isModalOpen = useAppSelector(
     (state) => !state.modal.get('stack').isEmpty(),
@@ -142,46 +219,102 @@ export const ColumnsArea = forwardRef<
     );
   }
 
+  const columnIndices = new Map<string, number>();
+  let nextIndex = 1;
+  const indexColumn = (uuid: string) => {
+    const compose =
+      columns.find((column) => column.uuid === uuid)?.id === 'COMPOSE';
+    columnIndices.set(uuid, compose ? 0 : nextIndex++);
+  };
+
+  for (const slot of slots) {
+    if (slot.kind === 'group') {
+      indexColumn(slot.group.top);
+      indexColumn(slot.group.bottom);
+    } else if (slot.kind === 'column' && !slot.hidden) {
+      indexColumn(slot.uuid);
+    } else if (slot.kind === 'split') {
+      columnIndices.set(splitSlotKey(slot.uuid, slot.index), nextIndex++);
+    } else if (slot.kind === 'route') {
+      columnIndices.set('route', nextIndex++);
+    }
+  }
+
+  const renderColumn = (uuid: string) => {
+    const column = columns.find((item) => item.uuid === uuid);
+    if (!column) return null;
+
+    const split = layout.splits[uuid];
+    const targets: DeckSplitTarget[] = [];
+    for (let index = 0; index < (split?.count ?? 0); index++) {
+      const key = splitSlotKey(uuid, index);
+      const element = splitElements.get(key);
+      const columnIndex = columnIndices.get(key);
+      if (element && columnIndex !== undefined)
+        targets.push({ index, columnIndex, element });
+    }
+
+    return (
+      <DeckColumn
+        key={uuid}
+        column={column}
+        columnIndex={columnIndices.get(uuid) ?? 0}
+        split={split}
+        targets={targets}
+      />
+    );
+  };
+
   return (
     <main
       className={classNames('columns-area', { unscrollable: isModalOpen })}
       ref={ref}
       tabIndex={isModalOpen ? undefined : 0}
     >
-      {columns.map((column, index) => {
-        const params = column.get('params')
-          ? column.get('params')?.toJS()
-          : null;
-        const other = params?.other ?? {};
-        const uuid = column.get('uuid');
-        const id = column.get('id');
-
-        return (
-          <ColumnIndexContext.Provider value={index} key={uuid}>
-            <Bundle
-              key={uuid}
-              fetchComponent={componentMap[id]}
-              loading={renderLoading(id)}
-              error={ErrorComponent}
-            >
-              {(SpecificComponent: FetchedComponent) => (
-                <SpecificComponent
-                  columnId={uuid}
-                  params={params}
-                  multiColumn
-                  {...other}
-                />
-              )}
-            </Bundle>
-          </ColumnIndexContext.Provider>
-        );
+      {slots.map((slot) => {
+        switch (slot.kind) {
+          case 'column':
+            return renderColumn(slot.uuid);
+          case 'group': {
+            const { top, bottom, topPercent } = slot.group;
+            const compose = columns.some(
+              (column) =>
+                column.id === 'COMPOSE' && [top, bottom].includes(column.uuid),
+            );
+            return (
+              <div
+                key={`group:${deckGroupAnchor(slot.group)}`}
+                className={classNames('deck-column-group', {
+                  'deck-column-group--compose': compose,
+                })}
+                style={{
+                  gridTemplateRows: `minmax(0, ${topPercent}fr) minmax(0, ${100 - topPercent}fr)`,
+                }}
+              >
+                {renderColumn(top)}
+                {renderColumn(bottom)}
+              </div>
+            );
+          }
+          case 'split': {
+            const key = splitSlotKey(slot.uuid, slot.index);
+            return (
+              <SplitSlot key={key} slotKey={key} register={registerSplit} />
+            );
+          }
+          case 'route':
+            return (
+              <ColumnIndexContext.Provider
+                key='route'
+                value={columnIndices.get('route') ?? 1}
+              >
+                {Children.map(children, (child) =>
+                  cloneElement(child, { multiColumn: true }),
+                )}
+              </ColumnIndexContext.Provider>
+            );
+        }
       })}
-
-      <ColumnIndexContext.Provider value={columns.size}>
-        {Children.map(children, (child) =>
-          cloneElement(child, { multiColumn: true }),
-        )}
-      </ColumnIndexContext.Provider>
     </main>
   );
 });

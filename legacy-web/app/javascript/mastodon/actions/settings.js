@@ -19,16 +19,31 @@ export function changeSetting(path, value) {
   };
 }
 
+let saving = false;
+let queued = false;
+
 const debouncedSave = debounce((dispatch, getState) => {
+  if (saving) {
+    queued = true;
+    return;
+  }
   if (getState().getIn(['settings', 'saved']) || !getState().getIn(['meta', 'me'])) {
     return;
   }
 
-  const data = getState().get('settings').filter((_, path) => path !== 'saved').toJS();
+  const settings = getState().get('settings').remove('saved');
+  saving = true;
 
-  api().put('/api/web/settings', { data })
-    .then(() => dispatch({ type: SETTING_SAVE }))
-    .catch(error => dispatch(showAlertForError(error)));
+  api().put('/api/web/settings', { data: settings.toJS() })
+    .then(() => dispatch({ type: SETTING_SAVE, settings }))
+    .catch(error => dispatch(showAlertForError(error)))
+    .finally(() => {
+      saving = false;
+      if (queued) {
+        queued = false;
+        debouncedSave(dispatch, getState);
+      }
+    });
 }, 2000, { leading: true, trailing: true });
 
 export function saveSettings() {

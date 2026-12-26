@@ -1,8 +1,23 @@
-import { forwardRef, useRef, useImperativeHandle } from 'react';
+import {
+  Children,
+  isValidElement,
+  forwardRef,
+  useRef,
+  useImperativeHandle,
+} from 'react';
 import type { Ref } from 'react';
+import { createPortal } from 'react-dom';
 
 import classNames from 'classnames';
 
+import { Helmet } from '@unhead/react/helmet';
+
+import {
+  ColumnIndexContext,
+  DeckSplitViewContext,
+  useDeckColumn,
+  useDeckSplitView,
+} from 'mastodon/features/ui/util/deck_context';
 import { scrollTop } from 'mastodon/scroll';
 
 export interface ColumnRef {
@@ -20,6 +35,8 @@ interface ColumnProps {
 export const Column = forwardRef<ColumnRef, ColumnProps>(
   ({ children, label, bindToDocument, className }, ref: Ref<ColumnRef>) => {
     const nodeRef = useRef<HTMLDivElement>(null);
+    const deck = useDeckColumn();
+    const splitView = useDeckSplitView();
 
     useImperativeHandle(ref, () => ({
       node: nodeRef.current,
@@ -41,7 +58,7 @@ export const Column = forwardRef<ColumnRef, ColumnProps>(
       },
     }));
 
-    return (
+    const source = (
       <div
         role='region'
         aria-label={label}
@@ -50,6 +67,37 @@ export const Column = forwardRef<ColumnRef, ColumnProps>(
       >
         {children}
       </div>
+    );
+
+    if (!deck?.count || splitView !== null) return source;
+
+    const splitChildren = Children.toArray(children).filter(
+      (child) => !isValidElement(child) || child.type !== Helmet,
+    );
+
+    // The timeline component is mounted once. Only its presentation is
+    // rendered in each split slot, sharing the existing data and subscription.
+    return (
+      <>
+        {deck.showSource && source}
+        {deck.targets.map(({ index, columnIndex, element }) =>
+          createPortal(
+            <ColumnIndexContext.Provider value={columnIndex}>
+              <DeckSplitViewContext.Provider value={index}>
+                <div
+                  role='region'
+                  aria-label={`${label ?? ''} (${index + 1}/${deck.count})`}
+                  className={classNames('column', 'split-column', className)}
+                >
+                  {splitChildren}
+                </div>
+              </DeckSplitViewContext.Provider>
+            </ColumnIndexContext.Provider>,
+            element,
+            String(index),
+          ),
+        )}
+      </>
     );
   },
 );

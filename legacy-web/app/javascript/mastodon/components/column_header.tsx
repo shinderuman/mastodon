@@ -13,10 +13,16 @@ import UnfoldLessIcon from '@/material-icons/400-24px/unfold_less.svg?react';
 import UnfoldMoreIcon from '@/material-icons/400-24px/unfold_more.svg?react';
 import type { IconProp } from 'mastodon/components/icon';
 import { Icon } from 'mastodon/components/icon';
+import { DeckColumnSettings } from 'mastodon/features/ui/components/deck_column_settings';
 import { ButtonInTabsBar } from 'mastodon/features/ui/util/columns_context';
+import {
+  useColumnIndexContext,
+  useDeckColumn,
+  useDeckSplitView,
+} from 'mastodon/features/ui/util/deck_context';
 import { useIdentity } from 'mastodon/identity_context';
+import { scrollTop } from 'mastodon/scroll';
 
-import { useColumnIndexContext } from '../features/ui/components/columns_area';
 import { getColumnSkipLinkId } from '../features/ui/components/skip_links';
 
 import { NavigationFocusTarget } from './navigation_focus_target';
@@ -113,6 +119,9 @@ export const ColumnHeader: React.FC<Props> = ({
   const intl = useIntl();
   const { signedIn } = useIdentity();
   const history = useAppHistory();
+  const deck = useDeckColumn();
+  const splitView = useDeckSplitView();
+  const showDeckSettings = !!(multiColumn && pinned && deck);
   const [collapsed, setCollapsed] = useState(true);
   const [animating, setAnimating] = useState(false);
 
@@ -125,9 +134,19 @@ export const ColumnHeader: React.FC<Props> = ({
     [setCollapsed, setAnimating],
   );
 
-  const handleTitleClick = useCallback(() => {
-    onClick?.();
-  }, [onClick]);
+  const handleTitleClick = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      if (splitView !== null) {
+        const scrollable = event.currentTarget
+          .closest('.column')
+          ?.querySelector('.scrollable');
+        if (scrollable) scrollTop(scrollable);
+      } else {
+        onClick?.();
+      }
+    },
+    [onClick, splitView],
+  );
 
   const handleMoveLeft = useCallback(() => {
     onMove?.(-1);
@@ -168,10 +187,13 @@ export const ColumnHeader: React.FC<Props> = ({
 
   let extraContent, pinButton, moveButtons, backButton, collapseButton;
 
-  if (children) {
+  if (children || showDeckSettings) {
     extraContent = (
       <div key='extra-content' className='column-header__collapsible__extra'>
         {children}
+        {showDeckSettings && (
+          <DeckColumnSettings uuid={deck.uuid} columnType={deck.columnType} />
+        )}
       </div>
     );
   }
@@ -188,7 +210,7 @@ export const ColumnHeader: React.FC<Props> = ({
       </button>
     );
 
-    moveButtons = (
+    moveButtons = splitView === null && (
       <div className='column-header__setting-arrows'>
         <button
           title={intl.formatMessage(messages.moveLeft)}
@@ -241,7 +263,7 @@ export const ColumnHeader: React.FC<Props> = ({
     );
   }
 
-  if (signedIn && (children || (multiColumn && onPin))) {
+  if (signedIn && (children || showDeckSettings || (multiColumn && onPin))) {
     collapseButton = (
       <button
         className={collapsibleButtonClassName}

@@ -53,7 +53,7 @@ export const Quotes: React.FC<{
       state.status_lists.getIn(['quotes', 'next']) as string | undefined,
   );
   const isLoading = useAppSelector((state) =>
-    state.status_lists.getIn(['quotes', 'isLoading'], true),
+    !!state.status_lists.getIn(['quotes', 'isLoading'], true),
   );
   const hasMore = !!nextUrl;
 

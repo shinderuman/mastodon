@@ -7,6 +7,7 @@ import { LIST_DELETE_SUCCESS, LIST_FETCH_FAIL } from '../actions/lists';
 import { NOTIFICATIONS_FILTER_SET } from '../actions/notifications';
 import { SETTING_CHANGE, SETTING_SAVE } from '../actions/settings';
 import { STORE_HYDRATE } from '../actions/store';
+import { moveDeckColumn, normalizeDeckLayout } from '../features/ui/util/deck_layout';
 import { uuid } from '../uuid';
 
 const initialState = ImmutableMap({
@@ -131,17 +132,23 @@ const defaultColumns = fromJS([
   { id: 'NOTIFICATIONS', uuid: uuid(), params: {} },
 ]);
 
-const hydrate = (state, settings) => state.mergeDeep(settings).update('columns', (val = defaultColumns) => val);
+const cleanDeckLayout = state => {
+  if (!state.has('deckLayout')) return state;
+
+  return state.set('deckLayout', fromJS(normalizeDeckLayout(
+    state.get('columns').toJS(), state.get('deckLayout').toJS(),
+  )));
+};
+
+const hydrate = (state, settings) => cleanDeckLayout(state.mergeDeep(settings).update('columns', (val = defaultColumns) => val));
 
 const moveColumn = (state, uuid, direction) => {
-  const columns  = state.get('columns');
-  const index    = columns.findIndex(item => item.get('uuid') === uuid);
-  const newIndex = index + direction;
-
-  let newColumns;
-
-  newColumns = columns.splice(index, 1);
-  newColumns = newColumns.splice(newIndex, 0, columns.get(index));
+  const columns = state.get('columns');
+  const definitions = columns.toJS();
+  const layout = normalizeDeckLayout(definitions, state.get('deckLayout')?.toJS());
+  const order = moveDeckColumn(definitions, layout, uuid, direction);
+  const byId = columns.toKeyedSeq().mapKeys((_, column) => column.get('uuid'));
+  const newColumns = columns.map((_, index) => byId.get(order[index]));
 
   return state
     .set('columns', newColumns)
@@ -163,7 +170,10 @@ const updateFrequentEmojis = (state, emoji) => state.update('frequentlyUsedEmoji
 
 const updateFrequentLanguages = (state, language) => state.update('frequentlyUsedLanguages', ImmutableMap(), map => map.update(language, 0, count => count + 1)).set('saved', false);
 
-const filterDeadListColumns = (state, listId) => state.update('columns', columns => columns.filterNot(column => column.get('id') === 'LIST' && column.get('params').get('id') === listId));
+const filterDeadListColumns = (state, listId) => {
+  const next = state.update('columns', columns => columns.filterNot(column => column.get('id') === 'LIST' && column.get('params').get('id') === listId));
+  return next === state ? state : cleanDeckLayout(next).set('saved', false);
+};
 
 export default function settings(state = initialState, action) {
   switch(action.type) {
@@ -179,9 +189,9 @@ export default function settings(state = initialState, action) {
       .update('columns', list => list.push(fromJS({ id: action.id, uuid: uuid(), params: action.params })))
       .set('saved', false);
   case COLUMN_REMOVE:
-    return state
+    return cleanDeckLayout(state
       .update('columns', list => list.filterNot(item => item.get('uuid') === action.uuid))
-      .set('saved', false);
+      .set('saved', false));
   case COLUMN_MOVE:
     return moveColumn(state, action.uuid, action.direction);
   case COLUMN_PARAMS_CHANGE:
@@ -191,7 +201,7 @@ export default function settings(state = initialState, action) {
   case COMPOSE_LANGUAGE_CHANGE:
     return updateFrequentLanguages(state, action.language);
   case SETTING_SAVE:
-    return state.set('saved', true);
+    return state.remove('saved').equals(action.settings) ? state.set('saved', true) : state;
   case LIST_FETCH_FAIL:
     return action.error.response.status === 404 ? filterDeadListColumns(state, action.id) : state;
   case LIST_DELETE_SUCCESS:

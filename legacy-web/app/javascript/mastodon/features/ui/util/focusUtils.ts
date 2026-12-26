@@ -27,11 +27,11 @@ function findFirstVisibleWithRect(
 
 function focusColumnTitle(index: number, multiColumn: boolean) {
   if (multiColumn) {
-    const column = document.querySelector(`.column:nth-child(${index})`);
+    const column = getDeckColumns()[index - 1];
     if (column) {
       column
         .querySelector<HTMLAnchorElement>(
-          `#${getColumnSkipLinkId(index - 1)}, #${getNavigationSkipLinkId()}`,
+          `#${getColumnSkipLinkId(index)}, #${getNavigationSkipLinkId()}`,
         )
         ?.focus();
     }
@@ -45,23 +45,28 @@ function focusColumnTitle(index: number, multiColumn: boolean) {
   }
 }
 
+function getDeckColumns() {
+  return document.querySelectorAll<HTMLElement>(
+    '.columns-area > .column, .deck-column-group > .column, .deck-split-slot > .column',
+  );
+}
+
 /**
  * Move focus to the column of the passed index (1-based).
  * Focus is placed on the topmost visible item, or the column title.
  */
 export function focusColumn(index = 1) {
-  // Skip the leftmost drawer in multi-column mode
+  // The drawer is not a timeline column. Include columns inside groups and
+  // split slots, in their visual order.
   const isMultiColumnLayout = !!document.querySelector(
     'body.layout-multiple-columns',
   );
-  const indexOffset = isMultiColumnLayout ? 1 : 0;
-
-  const column = document.querySelector(
-    `.column:nth-child(${index + indexOffset})`,
-  );
+  const column = isMultiColumnLayout
+    ? getDeckColumns()[index - 1]
+    : document.querySelector(`.column:nth-child(${index})`);
 
   function fallback() {
-    focusColumnTitle(index + indexOffset, isMultiColumnLayout);
+    focusColumnTitle(index, isMultiColumnLayout);
     return false;
   }
 
@@ -133,7 +138,9 @@ export function getFocusedColumnIndex() {
 
   if (!columnWithFocus) return 1;
 
-  const allColumns = Array.from(document.querySelectorAll('.column'));
+  const allColumns = Array.from(document.body.classList.contains('layout-multiple-columns')
+    ? getDeckColumns()
+    : document.querySelectorAll('.column'));
   return allColumns.indexOf(columnWithFocus) + 1;
 }
 

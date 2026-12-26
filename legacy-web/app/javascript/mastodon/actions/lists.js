@@ -1,4 +1,5 @@
 import api from '../api';
+import { saveSettings } from './settings';
 
 export const LIST_FETCH_REQUEST = 'LIST_FETCH_REQUEST';
 export const LIST_FETCH_SUCCESS = 'LIST_FETCH_SUCCESS';
@@ -19,7 +20,10 @@ export const fetchList = id => (dispatch, getState) => {
 
   api().get(`/api/v1/lists/${id}`)
     .then(({ data }) => dispatch(fetchListSuccess(data)))
-    .catch(err => dispatch(fetchListFail(id, err)));
+    .catch(err => {
+      dispatch(fetchListFail(id, err));
+      if (err.response?.status === 404) dispatch(saveSettings());
+    });
 };
 
 export const fetchListRequest = id => ({
@@ -42,7 +46,10 @@ export const deleteList = id => (dispatch) => {
   dispatch(deleteListRequest(id));
 
   api().delete(`/api/v1/lists/${id}`)
-    .then(() => dispatch(deleteListSuccess(id)))
+    .then(() => {
+      dispatch(deleteListSuccess(id));
+      dispatch(saveSettings());
+    })
     .catch(err => dispatch(deleteListFail(id, err)));
 };
 

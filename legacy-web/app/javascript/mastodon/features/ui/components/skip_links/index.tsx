@@ -4,6 +4,9 @@ import { useIntl } from 'react-intl';
 
 import { useAppSelector } from 'mastodon/store';
 
+import { selectDeckColumns, selectDeckLayout } from '../../util/deck_context';
+import { deckRouteIndex } from '../../util/deck_layout';
+
 import classes from './skip_links.module.scss';
 
 export const getNavigationSkipLinkId = () => 'skip-link-target-nav';
@@ -15,10 +18,9 @@ export const SkipLinks: React.FC<{
   onFocusGettingStartedColumn: () => void;
 }> = ({ multiColumn, onFocusGettingStartedColumn }) => {
   const intl = useIntl();
-  const columnCount = useAppSelector((state) => {
-    const settings = state.settings as Immutable.Collection<string, unknown>;
-    return (settings.get('columns') as Immutable.Map<number, unknown>).size;
-  });
+  const columns = useAppSelector(selectDeckColumns);
+  const layout = useAppSelector(selectDeckLayout);
+  const columnCount = deckRouteIndex(columns, layout);
 
   const focusMultiColumnNavbar = useCallback(
     (e: React.MouseEvent) => {
