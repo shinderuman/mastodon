@@ -189,7 +189,7 @@ export function directCompose(account) {
   };
 }
 
-export function submitCompose(successCallback) {
+export function submitCompose(successCallback, { forcePrivate = false } = {}) {
   return function (dispatch, getState) {
     const status   = getState().getIn(['compose', 'text'], '');
     const media    = getState().getIn(['compose', 'media_attachments']);
@@ -231,7 +231,7 @@ export function submitCompose(successCallback) {
       });
     }
 
-    const visibility = getState().getIn(['compose', 'privacy']);
+    const visibility = forcePrivate && statusId === null ? 'private' : getState().getIn(['compose', 'privacy']);
     api().request({
       url: statusId === null ? '/api/v1/statuses' : `/api/v1/statuses/${statusId}`,
       method: statusId === null ? 'post' : 'put',

@@ -33,8 +33,11 @@ const messages = defineMessages({
 });
 
 export const ConfirmMissingAltTextModal: React.FC<
-  BaseConfirmationModalProps
-> = ({ onClose }) => {
+  BaseConfirmationModalProps & {
+    forcePrivate?: boolean;
+    quoteToPrivate?: boolean;
+  }
+> = ({ onClose, forcePrivate, quoteToPrivate }) => {
   const intl = useIntl();
   const dispatch = useAppDispatch();
   const mediaId = useAppSelector(
@@ -64,8 +67,17 @@ export const ConfirmMissingAltTextModal: React.FC<
   }, [dispatch, mediaId]);
 
   const handleSecondary = useCallback(() => {
-    dispatch(submitCompose());
-  }, [dispatch]);
+    if (forcePrivate && quoteToPrivate) {
+      dispatch(
+        openModal({
+          modalType: 'CONFIRM_PRIVATE_QUOTE_NOTIFY',
+          modalProps: { forcePrivate },
+        }),
+      );
+    } else {
+      dispatch(submitCompose(undefined, { forcePrivate }));
+    }
+  }, [dispatch, forcePrivate, quoteToPrivate]);
 
   return (
     <ConfirmationModal

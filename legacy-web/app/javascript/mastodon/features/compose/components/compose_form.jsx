@@ -71,6 +71,7 @@ class ComposeForm extends ImmutablePureComponent {
     withoutNavigation: PropTypes.bool,
     anyMedia: PropTypes.bool,
     missingAltText: PropTypes.bool,
+    warnPrivateQuote: PropTypes.bool,
     isInReply: PropTypes.bool,
     singleColumn: PropTypes.bool,
     lang: PropTypes.string,
@@ -99,7 +100,7 @@ class ComposeForm extends ImmutablePureComponent {
 
   handleKeyDownPost = (e) => {
     if (e.key.toLowerCase() === 'enter' && (e.ctrlKey || e.metaKey)) {
-        this.handleSubmit();
+        this.handleSubmit(undefined, e.metaKey && e.shiftKey);
         e.preventDefault();
     }
     this.blurOnEscape(e);
@@ -108,7 +109,8 @@ class ComposeForm extends ImmutablePureComponent {
   handleKeyDownSpoiler = (e) => {
     if (e.key.toLowerCase() === 'enter') {
       if (e.ctrlKey || e.metaKey) {
-        this.handleSubmit();
+        this.handleSubmit(undefined, e.metaKey && e.shiftKey);
+        e.preventDefault();
       } else {
         e.preventDefault();
         this.textareaRef.current?.focus();
@@ -128,7 +130,7 @@ class ComposeForm extends ImmutablePureComponent {
     return !(isSubmitting || isUploading || isChangingUpload || length(fulltext) > maxChars);
   };
 
-  handleSubmit = (e) => {
+  handleSubmit = (e, forcePrivate = false) => {
     if (this.props.text !== this.textareaRef.current.value) {
       // Something changed the text inside the textarea (e.g. browser extensions like Grammarly)
       // Update the state to match the current text
@@ -139,9 +141,12 @@ class ComposeForm extends ImmutablePureComponent {
       return;
     }
 
+    const privatePost = forcePrivate && !this.props.isEditing;
+    const privacy = privatePost ? 'private' : this.props.privacy;
     this.props.onSubmit({
-      missingAltText: missingAltTextModal && this.props.missingAltText && this.props.privacy !== 'direct',
-      quoteToPrivate: this.props.quoteToPrivate,
+      missingAltText: missingAltTextModal && this.props.missingAltText && privacy !== 'direct',
+      quoteToPrivate: privacy === 'private' && this.props.warnPrivateQuote,
+      forcePrivate: privatePost,
     });
 
     if (e) {

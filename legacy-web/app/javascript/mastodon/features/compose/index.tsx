@@ -22,6 +22,7 @@ import {
   mountCompose,
   unmountCompose,
 } from 'mastodon/actions/compose';
+import { editOrReplyRecentPost } from 'mastodon/actions/compose_shortcuts';
 import { openModal } from 'mastodon/actions/modal';
 import { Column } from 'mastodon/components/column';
 import { ColumnHeader } from 'mastodon/components/column_header';
@@ -71,6 +72,30 @@ const Compose: React.FC<{ multiColumn: boolean }> = ({ multiColumn }) => {
       dispatch(unmountCompose());
     };
   }, [dispatch]);
+
+  useEffect(() => {
+    if (!multiColumn) return;
+
+    const handleRecentPost = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.repeat ||
+        !event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.key !== 'ArrowUp'
+      )
+        return;
+      if (dispatch(editOrReplyRecentPost(event.shiftKey)))
+        event.preventDefault();
+    };
+
+    document.addEventListener('keydown', handleRecentPost);
+    return () => {
+      document.removeEventListener('keydown', handleRecentPost);
+    };
+  }, [dispatch, multiColumn]);
 
   const handleFocus = useCallback(() => {
     dispatch(changeComposing(true));
