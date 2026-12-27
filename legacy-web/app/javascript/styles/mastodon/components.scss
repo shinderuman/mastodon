@@ -7390,6 +7390,17 @@ a.status-card {
   }
 }
 
+.media-gallery__retry {
+  pointer-events: auto;
+  border: 1px solid var(--color-text-on-media);
+  cursor: pointer;
+
+  &:disabled {
+    cursor: wait;
+    opacity: 0.7;
+  }
+}
+
 .media-gallery__item__badges {
   position: absolute;
   bottom: 8px;
@@ -7585,6 +7596,10 @@ a.status-card {
       border-start-start-radius: 0;
       border-end-start-radius: 0;
     }
+  }
+
+  &--retryable {
+    min-height: 112px;
   }
 
   &--layout-3 {

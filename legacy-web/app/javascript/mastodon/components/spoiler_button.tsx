@@ -7,6 +7,7 @@ interface Props {
   sensitive: boolean;
   uncached?: boolean;
   matchedFilters?: string[];
+  retryAction?: React.ReactNode;
   onClick: React.MouseEventHandler<HTMLButtonElement>;
 }
 
@@ -15,6 +16,7 @@ export const SpoilerButton: React.FC<Props> = ({
   sensitive,
   uncached = false,
   matchedFilters,
+  retryAction,
   onClick,
 }) => {
   let warning;
@@ -66,6 +68,14 @@ export const SpoilerButton: React.FC<Props> = ({
     );
   }
 
+  const label = (
+    <span className='spoiler-button__overlay__label'>
+      <span className='spoiler-button__overlay__text'>{warning}</span>
+      <span className='spoiler-button__overlay__action'>{action}</span>
+      {uncached && retryAction}
+    </span>
+  );
+
   return (
     <div
       className={classNames('spoiler-button', {
@@ -73,17 +83,18 @@ export const SpoilerButton: React.FC<Props> = ({
         'spoiler-button--click-thru': uncached,
       })}
     >
-      <button
-        type='button'
-        className='spoiler-button__overlay'
-        onClick={onClick}
-        disabled={uncached}
-      >
-        <span className='spoiler-button__overlay__label'>
-          <span className='spoiler-button__overlay__text'>{warning}</span>
-          <span className='spoiler-button__overlay__action'>{action}</span>
-        </span>
-      </button>
+      {uncached && retryAction ? (
+        <div className='spoiler-button__overlay'>{label}</div>
+      ) : (
+        <button
+          type='button'
+          className='spoiler-button__overlay'
+          onClick={onClick}
+          disabled={uncached}
+        >
+          {label}
+        </button>
+      )}
     </div>
   );
 };

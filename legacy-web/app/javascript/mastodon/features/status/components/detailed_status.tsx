@@ -202,6 +202,7 @@ export const DetailedStatus: React.FC<{
     ) {
       media = (
         <MediaGallery
+          statusId={status.get('id') as string}
           standalone
           sensitive={status.get('sensitive')}
           media={status.get('media_attachments')}

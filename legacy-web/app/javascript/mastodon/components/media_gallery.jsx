@@ -12,6 +12,7 @@ import { debounce } from 'lodash';
 
 import { AltTextBadge } from 'mastodon/components/alt_text_badge';
 import { Blurhash } from 'mastodon/components/blurhash';
+import { MediaRetryButton } from 'mastodon/components/media_retry_button';
 import { SpoilerButton } from 'mastodon/components/spoiler_button';
 import { formatTime } from 'mastodon/features/video';
 
@@ -221,6 +222,7 @@ class MediaGallery extends PureComponent {
 
   static propTypes = {
     sensitive: PropTypes.bool,
+    statusId: PropTypes.string,
     media: ImmutablePropTypes.list.isRequired,
     lang: PropTypes.string,
     size: PropTypes.object,
@@ -304,7 +306,7 @@ class MediaGallery extends PureComponent {
   }
 
   render () {
-    const { media, lang, sensitive, defaultWidth, autoplay, matchedFilters, hideButton, hideBadges } = this.props;
+    const { media, lang, sensitive, defaultWidth, autoplay, matchedFilters, hideButton, hideBadges, statusId } = this.props;
     const { showGallery: expandMedia, stackImages } = this.context;
     const visible = expandMedia || this.state.visible;
     const width = this.state.width || defaultWidth;
@@ -318,6 +320,8 @@ class MediaGallery extends PureComponent {
 
     const size     = media.size;
     const uncached = media.every(attachment => attachment.get('type') === 'unknown');
+    const retryIds = media.filter(attachment => attachment.get('type') === 'unknown' && attachment.get('remote_url')).map(attachment => attachment.get('id')).toArray();
+    const retryAction = statusId && retryIds.length > 0 ? <MediaRetryButton statusId={statusId} mediaIds={retryIds} /> : null;
 
     if (fullSize) {
       children = <Item standalone autoplay={autoplay} onClick={this.handleClick} attachment={media.get(0)} lang={lang} displayWidth={width} visible={visible} hideBadges={hideBadges} />;
@@ -326,14 +330,15 @@ class MediaGallery extends PureComponent {
     }
 
     return (
-      <div className={`media-gallery media-gallery--layout-${size}`} style={style} ref={this.handleRef}>
+      <div className={classNames('media-gallery', `media-gallery--layout-${size}`, { 'media-gallery--retryable': uncached && retryAction })} style={style} ref={this.handleRef}>
         {children}
 
-        {(!visible || uncached) && <SpoilerButton uncached={uncached} sensitive={!expandMedia && sensitive} onClick={this.handleOpen} matchedFilters={matchedFilters} />}
+        {(!visible || uncached) && <SpoilerButton uncached={uncached} retryAction={uncached ? retryAction : undefined} sensitive={!expandMedia && sensitive} onClick={this.handleOpen} matchedFilters={matchedFilters} />}
 
-        {(visible && !uncached && !hideButton) && (
+        {(visible && !uncached && (!hideButton || retryAction)) && (
           <div className='media-gallery__actions'>
-            <button className='media-gallery__actions__pill' onClick={this.handleOpen}><FormattedMessage id='media_gallery.hide' defaultMessage='Hide' /></button>
+            {!hideButton && <button className='media-gallery__actions__pill' onClick={this.handleOpen}><FormattedMessage id='media_gallery.hide' defaultMessage='Hide' /></button>}
+            {retryAction}
           </div>
         )}
         <div />

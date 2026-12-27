@@ -495,6 +495,7 @@ class Status extends ImmutablePureComponent {
           <Bundle fetchComponent={MediaGallery} loading={this.renderLoadingMediaGallery} key='gallery'>
             {Component => (
               <Component
+                statusId={status.get('id')}
                 media={status.get('media_attachments')}
                 lang={language}
                 sensitive={status.get('sensitive')}
