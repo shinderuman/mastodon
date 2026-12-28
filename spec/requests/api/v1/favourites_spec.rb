@@ -47,6 +47,20 @@ RSpec.describe 'Favourites' do
       end
     end
 
+    context 'with the expanded limit' do
+      let(:params)      { { limit: 240 } }
+      let!(:favourites) { Fabricate.times(41, :favourite, account: user.account) }
+
+      it 'returns more than the standard maximum number of favourites' do
+        subject
+
+        expect(response).to have_http_status(200)
+        expect(response.parsed_body).to match_array(expected_response)
+        expect(response)
+          .to include_pagination_headers(prev: api_v1_favourites_url(limit: params[:limit], min_id: favourites.last.id))
+      end
+    end
+
     context 'without an authorization header' do
       let(:headers) { {} }
 
