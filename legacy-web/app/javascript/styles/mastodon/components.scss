@@ -7407,6 +7407,75 @@ a.status-card {
   }
 }
 
+.media-gallery__item-hide {
+  position: absolute;
+  top: 6px;
+  inset-inline-start: 6px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-bg-media);
+  color: var(--color-text-on-media);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+
+  .icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text-on-media);
+    outline-offset: 2px;
+  }
+
+  .media-gallery__item:hover &,
+  .media-gallery__item:focus-within & {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  @media (hover: none) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.media-gallery__hidden-controls,
+.media-gallery__hidden-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.media-gallery__hidden-controls {
+  margin-top: 4px;
+}
+
+.media-gallery__hidden-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--color-text-primary);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-primary);
+  border-radius: 4px;
+  cursor: pointer;
+
+  .icon {
+    width: 16px;
+    height: 16px;
+  }
+}
+
 .media-gallery__item__badges {
   position: absolute;
   bottom: 8px;

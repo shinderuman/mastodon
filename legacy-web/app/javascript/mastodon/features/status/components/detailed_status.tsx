@@ -23,7 +23,7 @@ import type { StatusLike } from 'mastodon/components/hashtag_bar';
 import { getHashtagBarForStatus } from 'mastodon/components/hashtag_bar';
 import { Icon } from 'mastodon/components/icon';
 import { IconLogo } from 'mastodon/components/logo';
-import MediaGallery from 'mastodon/components/media_gallery';
+import { StatusMediaGallery } from 'mastodon/components/media_gallery';
 import { PictureInPicturePlaceholder } from 'mastodon/components/picture_in_picture_placeholder';
 import StatusContent from 'mastodon/components/status_content';
 import { QuotedStatus } from 'mastodon/components/status_quoted';
@@ -201,9 +201,8 @@ export const DetailedStatus: React.FC<{
       status.get('media_attachments').size > 1
     ) {
       media = (
-        <MediaGallery
+        <StatusMediaGallery
           statusId={status.get('id') as string}
-          standalone
           sensitive={status.get('sensitive')}
           media={status.get('media_attachments')}
           lang={language}

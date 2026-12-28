@@ -21,7 +21,8 @@ import Card from '../features/status/components/card';
 // We use the component (and not the container) since we do not want
 // to use the progress bar to show download progress
 import Bundle from '../features/ui/components/bundle';
-import { MediaGallery, Video, Audio } from '../features/ui/util/async-components';
+import { StatusMediaGallery, Video, Audio } from '../features/ui/util/async-components';
+import { getVisibleMedia } from '../features/ui/util/hidden_media';
 import { SensitiveMediaContext } from '../features/ui/util/sensitive_media_context';
 import { displayMedia } from '../initial_state';
 
@@ -103,6 +104,7 @@ class Status extends ImmutablePureComponent {
     onMention: PropTypes.func,
     onPin: PropTypes.func,
     onOpenMedia: PropTypes.func,
+    hiddenMediaIds: ImmutablePropTypes.list,
     onOpenVideo: PropTypes.func,
     onBlock: PropTypes.func,
     onAddFilter: PropTypes.func,
@@ -150,6 +152,7 @@ class Status extends ImmutablePureComponent {
     'pictureInPicture',
     'headerRenderFn',
     'deckPresentation',
+    'hiddenMediaIds',
   ];
 
   state = {
@@ -249,17 +252,18 @@ class Status extends ImmutablePureComponent {
   };
 
   handleHotkeyOpenMedia = e => {
-    const { onOpenMedia, onOpenVideo } = this.props;
+    const { onOpenMedia, onOpenVideo, hiddenMediaIds } = this.props;
     const status = this._properStatus();
+    const media = getVisibleMedia(status.get('media_attachments'), hiddenMediaIds);
 
     e.preventDefault();
 
-    if (status.get('media_attachments').size > 0) {
+    if (media.size > 0) {
       const lang = status.getIn(['translation', 'language']) || status.get('language');
-      if (status.getIn(['media_attachments', 0, 'type']) === 'video') {
-        onOpenVideo(status.get('id'), status.getIn(['media_attachments', 0]), lang, { startTime: 0 });
+      if (media.getIn([0, 'type']) === 'video') {
+        onOpenVideo(status.get('id'), media.get(0), lang, { startTime: 0 });
       } else {
-        onOpenMedia(status.get('id'), status.get('media_attachments'), 0, lang);
+        onOpenMedia(status.get('id'), media, 0, lang);
       }
     }
   };
@@ -492,7 +496,7 @@ class Status extends ImmutablePureComponent {
 
       if (['image', 'gifv', 'unknown'].includes(status.getIn(['media_attachments', 0, 'type'])) || status.get('media_attachments').size > 1) {
         media = (
-          <Bundle fetchComponent={MediaGallery} loading={this.renderLoadingMediaGallery} key='gallery'>
+          <Bundle fetchComponent={StatusMediaGallery} loading={this.renderLoadingMediaGallery} key='gallery'>
             {Component => (
               <Component
                 statusId={status.get('id')}

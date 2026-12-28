@@ -15,6 +15,8 @@ import { uuid } from '../uuid';
 const initialState = ImmutableMap({
   saved: true,
 
+  hiddenMediaAttachments: ImmutableMap(),
+
   skinTone: 1,
 
   trends: ImmutableMap({

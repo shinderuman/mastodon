@@ -19,6 +19,7 @@ import { injectIntl } from '@/mastodon/components/intl';
 import { LoadingIndicator } from 'mastodon/components/loading_indicator';
 import { ScrollContainer } from 'mastodon/containers/scroll_container';
 import BundleColumnError from 'mastodon/features/ui/components/bundle_column_error';
+import { getHiddenMediaIds, getVisibleMedia } from 'mastodon/features/ui/util/hidden_media';
 import { identityContextPropShape, withIdentity } from 'mastodon/identity_context';
 import { WithRouterPropTypes } from 'mastodon/utils/react_router';
 
@@ -99,6 +100,7 @@ const makeMapStateToProps = () => {
     return {
       isLoading: state.getIn(['statuses', props.params.statusId, 'isLoading']),
       status,
+      hiddenMediaIds: getHiddenMediaIds(state, status?.get('id')),
       ancestorsIds,
       descendantsIds,
       askReplyConfirmation: state.getIn(['compose', 'text']).trim().length !== 0,
@@ -135,6 +137,7 @@ class Status extends ImmutablePureComponent {
     params: PropTypes.object.isRequired,
     dispatch: PropTypes.func.isRequired,
     status: ImmutablePropTypes.map,
+    hiddenMediaIds: ImmutablePropTypes.list,
     isLoading: PropTypes.bool,
     ancestorsIds: PropTypes.arrayOf(PropTypes.string).isRequired,
     descendantsIds: PropTypes.arrayOf(PropTypes.string).isRequired,
@@ -333,15 +336,16 @@ class Status extends ImmutablePureComponent {
   };
 
   handleHotkeyOpenMedia = e => {
-    const { status } = this.props;
+    const { status, hiddenMediaIds } = this.props;
+    const media = getVisibleMedia(status.get('media_attachments'), hiddenMediaIds);
 
     e.preventDefault();
 
-    if (status.get('media_attachments').size > 0) {
-      if (status.getIn(['media_attachments', 0, 'type']) === 'video') {
-        this.handleOpenVideo(status.getIn(['media_attachments', 0]), { startTime: 0 });
+    if (media.size > 0) {
+      if (media.getIn([0, 'type']) === 'video') {
+        this.handleOpenVideo(media.get(0), { startTime: 0 });
       } else {
-        this.handleOpenMedia(status.get('media_attachments'), 0);
+        this.handleOpenMedia(media, 0);
       }
     }
   };

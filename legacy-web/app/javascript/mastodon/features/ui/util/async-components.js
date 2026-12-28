@@ -175,6 +175,10 @@ export function MediaGallery () {
   return import('../../../components/media_gallery');
 }
 
+export function StatusMediaGallery () {
+  return import('../../../components/media_gallery').then(module => ({ default: module.StatusMediaGallery }));
+}
+
 export function Video () {
   return import('../../video');
 }

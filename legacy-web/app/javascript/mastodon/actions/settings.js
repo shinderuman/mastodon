@@ -1,6 +1,8 @@
 import { debounce } from 'lodash';
+import { Map as ImmutableMap, is } from 'immutable';
 
 import api from '../api';
+import { getHiddenMediaIds, updateHiddenMediaIds } from '../features/ui/util/hidden_media';
 
 import { showAlertForError } from './alerts';
 
@@ -16,6 +18,20 @@ export function changeSetting(path, value) {
     });
 
     dispatch(saveSettings());
+  };
+}
+
+export function changeMediaAttachmentVisibility(statusId, attachmentIds, mediaId, hidden) {
+  return (dispatch, getState) => {
+    const state = getState();
+    if (!statusId || !state.getIn(['meta', 'me'])) return;
+
+    const current = getHiddenMediaIds(state, statusId);
+    const updated = updateHiddenMediaIds(current, attachmentIds, mediaId, hidden);
+    if (is(current, updated)) return;
+
+    const settings = state.getIn(['settings', 'hiddenMediaAttachments'], ImmutableMap());
+    dispatch(changeSetting(['hiddenMediaAttachments'], updated.isEmpty() ? settings.delete(statusId) : settings.set(statusId, updated)));
   };
 }
 

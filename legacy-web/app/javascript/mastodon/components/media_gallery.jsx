@@ -1,7 +1,7 @@
 import PropTypes from 'prop-types';
-import { PureComponent } from 'react';
+import { PureComponent, useCallback, useState } from 'react';
 
-import { FormattedMessage } from 'react-intl';
+import { FormattedMessage, useIntl } from 'react-intl';
 
 import classNames from 'classnames';
 
@@ -10,11 +10,17 @@ import ImmutablePropTypes from 'react-immutable-proptypes';
 
 import { debounce } from 'lodash';
 
+import VisibilityOffIcon from '@/material-icons/400-24px/visibility_off.svg?react';
+import { changeMediaAttachmentVisibility } from 'mastodon/actions/settings';
 import { AltTextBadge } from 'mastodon/components/alt_text_badge';
 import { Blurhash } from 'mastodon/components/blurhash';
+import { Icon } from 'mastodon/components/icon';
 import { MediaRetryButton } from 'mastodon/components/media_retry_button';
 import { SpoilerButton } from 'mastodon/components/spoiler_button';
+import { EMPTY_HIDDEN_MEDIA_IDS, getHiddenMediaIds, getVisibleMedia } from 'mastodon/features/ui/util/hidden_media';
 import { formatTime } from 'mastodon/features/video';
+import { useIdentity } from 'mastodon/identity_context';
+import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { DeckPostDisplayContext } from '../features/ui/util/deck_post_display';
 import { autoPlayGif, displayMedia, useBlurhash } from '../initial_state';
@@ -27,6 +33,69 @@ const retryUrl = (url, version) => {
 
   parsed.searchParams.set('media_retry', String(version));
   return parsed.href;
+};
+
+function HideAttachmentButton({ mediaId, number, onChange }) {
+  const intl = useIntl();
+  const label = intl.formatMessage({ id: 'media_gallery.hide_attachment', defaultMessage: 'Hide attachment {number}' }, { number });
+
+  const handleClick = event => {
+    event.preventDefault();
+    event.stopPropagation();
+    onChange(mediaId, true);
+  };
+
+  return (
+    <button type='button' className='media-gallery__item-hide' title={label} aria-label={label} onClick={handleClick}>
+      <Icon id='visibility-off' icon={VisibilityOffIcon} />
+    </button>
+  );
+}
+
+HideAttachmentButton.propTypes = {
+  mediaId: PropTypes.string.isRequired,
+  number: PropTypes.number.isRequired,
+  onChange: PropTypes.func.isRequired,
+};
+
+function HiddenMediaControls({ attachments, onChange }) {
+  const [expanded, setExpanded] = useState(false);
+
+  const handleToggle = event => {
+    event.stopPropagation();
+    setExpanded(value => !value);
+  };
+
+  const restore = (event, id) => {
+    event.stopPropagation();
+    onChange(id, false);
+  };
+
+  return (
+    <div className='media-gallery__hidden-controls'>
+      <button type='button' className='media-gallery__hidden-control' aria-expanded={expanded} onClick={handleToggle}>
+        <Icon id='visibility-off' icon={VisibilityOffIcon} />
+        <FormattedMessage id='media_gallery.hidden_attachments' defaultMessage='{count, plural, one {# attachment hidden} other {# attachments hidden}}' values={{ count: attachments.size }} />
+      </button>
+      {expanded && (
+        <div className='media-gallery__hidden-options'>
+          {attachments.map(({ id, number }) => (
+            <button key={id} type='button' className='media-gallery__hidden-control' onClick={event => restore(event, id)}>
+              <FormattedMessage id='media_gallery.restore_attachment' defaultMessage='Show attachment {number}' values={{ number }} />
+            </button>
+          ))}
+          <button type='button' className='media-gallery__hidden-control' onClick={event => restore(event, null)}>
+            <FormattedMessage id='media_gallery.restore_all_attachments' defaultMessage='Show all attachments' />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+HiddenMediaControls.propTypes = {
+  attachments: ImmutablePropTypes.list.isRequired,
+  onChange: PropTypes.func.isRequired,
 };
 
 class Item extends PureComponent {
@@ -45,6 +114,7 @@ class Item extends PureComponent {
     visible: PropTypes.bool.isRequired,
     autoplay: PropTypes.bool,
     hideBadges: PropTypes.bool,
+    hideAction: PropTypes.node,
   };
 
   static defaultProps = {
@@ -106,7 +176,7 @@ class Item extends PureComponent {
   };
 
   render () {
-    const { attachment, lang, index, size, standalone, displayWidth, visible, retryVersion } = this.props;
+    const { attachment, lang, index, size, standalone, displayWidth, visible, retryVersion, hideAction } = this.props;
 
     let badges = [], thumbnail;
 
@@ -137,6 +207,7 @@ class Item extends PureComponent {
               dummy={!useBlurhash}
             />
           </a>
+          {hideAction}
         </div>
       );
     } else if (attachment.get('type') === 'image') {
@@ -225,6 +296,7 @@ class Item extends PureComponent {
             {badges}
           </div>
         )}
+        {hideAction}
         <div />
       </div>
     );
@@ -243,7 +315,7 @@ class MediaGallery extends PureComponent {
     lang: PropTypes.string,
     size: PropTypes.object,
     height: PropTypes.number.isRequired,
-    onOpenMedia: PropTypes.func.isRequired,
+    onOpenMedia: PropTypes.func,
     defaultWidth: PropTypes.number,
     cacheWidth: PropTypes.func,
     visible: PropTypes.bool,
@@ -252,6 +324,12 @@ class MediaGallery extends PureComponent {
     matchedFilters: PropTypes.arrayOf(PropTypes.string),
     hideButton: PropTypes.bool,
     hideBadges: PropTypes.bool,
+    hiddenMediaIds: ImmutablePropTypes.list,
+    onChangeAttachmentVisibility: PropTypes.func,
+  };
+
+  static defaultProps = {
+    hiddenMediaIds: EMPTY_HIDDEN_MEDIA_IDS,
   };
 
   state = {
@@ -295,7 +373,8 @@ class MediaGallery extends PureComponent {
   };
 
   handleClick = (index) => {
-    this.props.onOpenMedia(this.props.media, index, this.props.lang);
+    const media = getVisibleMedia(this.props.media, this.props.hiddenMediaIds);
+    this.props.onOpenMedia?.(media, index, this.props.lang);
   };
 
   handleMediaLoad = id => {
@@ -344,20 +423,23 @@ class MediaGallery extends PureComponent {
     });
   }
 
-  isFullSizeEligible() {
-    const { media } = this.props;
+  isFullSizeEligible(media) {
     return media.size === 1 && media.getIn([0, 'meta', 'small', 'aspect']);
   }
 
   render () {
-    const { media, lang, sensitive, defaultWidth, autoplay, matchedFilters, hideButton, hideBadges, statusId } = this.props;
+    const { media: allMedia, lang, sensitive, defaultWidth, autoplay, matchedFilters, hideButton, hideBadges, statusId, hiddenMediaIds, onChangeAttachmentVisibility } = this.props;
+    const media = getVisibleMedia(allMedia, hiddenMediaIds);
+    const hiddenAttachments = allMedia.map((attachment, index) => ({ id: attachment.get('id'), number: index + 1 })).filter(({ id }) => hiddenMediaIds.includes(id));
+    const hiddenControls = onChangeAttachmentVisibility && hiddenAttachments.size > 0 ? <HiddenMediaControls attachments={hiddenAttachments} onChange={onChangeAttachmentVisibility} /> : null;
+    if (media.isEmpty()) return hiddenControls;
     const { showGallery: expandMedia, stackImages } = this.context;
     const visible = expandMedia || this.state.visible;
     const width = this.state.width || defaultWidth;
 
     let children;
 
-    const fullSize = this.isFullSizeEligible();
+    const fullSize = this.isFullSizeEligible(media);
     const style = stackImages ? { display: 'block' } : {
       aspectRatio: fullSize ? `${media.getIn([0, 'meta', 'small', 'aspect'])}` : '3 / 2',
     };
@@ -370,7 +452,9 @@ class MediaGallery extends PureComponent {
     const renderItem = (attachment, index, standalone = false) => {
       const id = attachment.get('id');
       const retryVersion = this.state.retryVersions.get(id);
-      return <Item key={`${id}:${retryVersion ?? 0}`} standalone={standalone} autoplay={autoplay} onClick={this.handleClick} onMediaLoad={this.handleMediaLoad} onMediaError={this.handleMediaError} retryVersion={retryVersion} attachment={attachment} index={index} lang={lang} size={size} displayWidth={width} visible={visible || uncached} hideBadges={hideBadges} />;
+      const number = allMedia.findIndex(item => item.get('id') === id) + 1;
+      const hideAction = onChangeAttachmentVisibility && size > 1 && (visible || uncached) ? <HideAttachmentButton mediaId={id} number={number} onChange={onChangeAttachmentVisibility} /> : null;
+      return <Item key={`${id}:${retryVersion ?? 0}`} standalone={standalone} autoplay={autoplay} onClick={this.handleClick} onMediaLoad={this.handleMediaLoad} onMediaError={this.handleMediaError} retryVersion={retryVersion} attachment={attachment} index={index} lang={lang} size={size} displayWidth={width} visible={visible || uncached} hideBadges={hideBadges} hideAction={hideAction} />;
     };
 
     if (fullSize) {
@@ -380,22 +464,39 @@ class MediaGallery extends PureComponent {
     }
 
     return (
-      <div className={classNames('media-gallery', `media-gallery--layout-${size}`, { 'media-gallery--retryable': uncached && retryAction })} style={style} ref={this.handleRef}>
-        {children}
+      <>
+        <div className={classNames('media-gallery', `media-gallery--layout-${size}`, { 'media-gallery--retryable': uncached && retryAction })} style={style} ref={this.handleRef}>
+          {children}
 
-        {(!visible || uncached) && <SpoilerButton uncached={uncached} retryAction={uncached ? retryAction : undefined} sensitive={!expandMedia && sensitive} onClick={this.handleOpen} matchedFilters={matchedFilters} />}
+          {(!visible || uncached) && <SpoilerButton uncached={uncached} retryAction={uncached ? retryAction : undefined} sensitive={!expandMedia && sensitive} onClick={this.handleOpen} matchedFilters={matchedFilters} />}
 
-        {(visible && !uncached && (!hideButton || retryAction)) && (
-          <div className='media-gallery__actions'>
-            {!hideButton && <button className='media-gallery__actions__pill' onClick={this.handleOpen}><FormattedMessage id='media_gallery.hide' defaultMessage='Hide' /></button>}
-            {retryAction}
-          </div>
-        )}
-        <div />
-      </div>
+          {(visible && !uncached && (!hideButton || retryAction)) && (
+            <div className='media-gallery__actions'>
+              {!hideButton && <button className='media-gallery__actions__pill' onClick={this.handleOpen}><FormattedMessage id='media_gallery.hide' defaultMessage='Hide' /></button>}
+              {retryAction}
+            </div>
+          )}
+          <div />
+        </div>
+        {hiddenControls}
+      </>
     );
   }
 
 }
 
 export default MediaGallery;
+
+export function StatusMediaGallery(props) {
+  const { statusId, media } = props;
+  const { signedIn } = useIdentity();
+  const dispatch = useAppDispatch();
+  const hiddenMediaIds = useAppSelector(state => getHiddenMediaIds(state, statusId));
+  const handleChangeAttachmentVisibility = useCallback((id, hidden) => {
+    dispatch(changeMediaAttachmentVisibility(statusId, media.map(attachment => attachment.get('id')), id, hidden));
+  }, [dispatch, statusId, media]);
+
+  return <MediaGallery {...props} hiddenMediaIds={hiddenMediaIds} onChangeAttachmentVisibility={signedIn && statusId ? handleChangeAttachmentVisibility : undefined} />;
+}
+
+StatusMediaGallery.propTypes = MediaGallery.propTypes;

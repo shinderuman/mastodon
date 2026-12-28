@@ -43,6 +43,7 @@ import {
 import { setStatusQuotePolicy } from '../actions/statuses_typed';
 import { injectIntl } from '../components/intl';
 import Status from '../components/status';
+import { getHiddenMediaIds } from '../features/ui/util/hidden_media';
 import { deleteModal } from '../initial_state';
 import { makeGetStatus, makeGetPictureInPicture } from '../selectors';
 
@@ -50,11 +51,16 @@ const makeMapStateToProps = () => {
   const getStatus = makeGetStatus();
   const getPictureInPicture = makeGetPictureInPicture();
 
-  const mapStateToProps = (state, props) => ({
-    status: getStatus(state, props),
-    nextInReplyToId: props.nextId ? state.getIn(['statuses', props.nextId, 'in_reply_to_id']) : null,
-    pictureInPicture: getPictureInPicture(state, props),
-  });
+  const mapStateToProps = (state, props) => {
+    const status = getStatus(state, props);
+    const statusId = status?.getIn(['reblog', 'id']) ?? status?.get('id');
+    return {
+      status,
+      nextInReplyToId: props.nextId ? state.getIn(['statuses', props.nextId, 'in_reply_to_id']) : null,
+      pictureInPicture: getPictureInPicture(state, props),
+      hiddenMediaIds: getHiddenMediaIds(state, statusId),
+    };
+  };
 
   return mapStateToProps;
 };
