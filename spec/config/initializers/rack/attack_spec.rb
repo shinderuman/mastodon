@@ -163,6 +163,35 @@ RSpec.describe Rack::Attack, type: :request do
     it_behaves_like 'throttled endpoint'
   end
 
+  describe 'throttle excessive media proxy requests from unauthenticated visitors' do
+    let(:throttle) { 'throttle_media_proxy' }
+    let(:limit) { 30 }
+    let(:period) { 10.minutes }
+    let(:request) { -> { get '/media_proxy/missing/small', headers: { 'REMOTE_ADDR' => remote_ip } } }
+
+    it_behaves_like 'throttled endpoint'
+
+    context 'with an authenticated web session' do
+      let(:user) { Fabricate(:user) }
+
+      before do
+        sign_in user, scope: :user
+        get '/'
+
+        travel_to Time.zone.at((Time.now.to_i / period.seconds) * period.seconds)
+        limit.times { described_class.cache.count("#{throttle}:#{remote_ip}", period) }
+      end
+
+      it 'does not throttle the media proxy request even when the IP limit is reached' do
+        counter_prefix = (Time.now.to_i / period.seconds).to_i
+        counter_key = "#{counter_prefix}:#{throttle}:#{remote_ip}"
+
+        expect { request.call }.not_to change { described_class.cache.read(counter_key) }
+        expect(response).to have_http_status(404)
+      end
+    end
+  end
+
   describe 'throttle excessive password change requests by account' do
     let(:user) { Fabricate(:user, email: 'user@host.example') }
     let(:throttle) { 'throttle_password_change/account' }
