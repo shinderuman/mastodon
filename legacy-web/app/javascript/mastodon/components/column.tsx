@@ -19,6 +19,7 @@ import {
   useDeckColumn,
   useDeckSplitView,
 } from 'mastodon/features/ui/util/deck_context';
+import { TimelineShuffleProvider } from 'mastodon/features/ui/util/timeline_shuffle_context';
 import { scrollTop } from 'mastodon/scroll';
 
 export interface ColumnRef {
@@ -61,14 +62,16 @@ export const Column = forwardRef<ColumnRef, ColumnProps>(
     }));
 
     const source = (
-      <div
-        role='region'
-        aria-label={label}
-        className={classNames('column', className)}
-        ref={nodeRef}
-      >
-        {children}
-      </div>
+      <TimelineShuffleProvider>
+        <div
+          role='region'
+          aria-label={label}
+          className={classNames('column', className)}
+          ref={nodeRef}
+        >
+          {children}
+        </div>
+      </TimelineShuffleProvider>
     );
 
     if (!deck?.count || splitView !== null) return source;
@@ -82,25 +85,27 @@ export const Column = forwardRef<ColumnRef, ColumnProps>(
     return (
       <>
         {deck.showSource && source}
-        {deck.targets.map(({ index, columnIndex, element }) =>
-          createPortal(
-            <ColumnIndexContext.Provider value={columnIndex}>
-              <DeckSplitViewContext.Provider value={index}>
-                <div
-                  role='region'
-                  aria-label={`${label ?? ''} (${index + 1}/${deck.count})`}
-                  className={classNames('column', 'split-column', className, {
-                    'split-column--blurred': blur?.blurred,
-                  })}
-                >
-                  {splitChildren}
-                </div>
-              </DeckSplitViewContext.Provider>
-            </ColumnIndexContext.Provider>,
-            element,
-            String(index),
-          ),
-        )}
+        <TimelineShuffleProvider>
+          {deck.targets.map(({ index, columnIndex, element }) =>
+            createPortal(
+              <ColumnIndexContext.Provider value={columnIndex}>
+                <DeckSplitViewContext.Provider value={index}>
+                  <div
+                    role='region'
+                    aria-label={`${label ?? ''} (${index + 1}/${deck.count})`}
+                    className={classNames('column', 'split-column', className, {
+                      'split-column--blurred': blur?.blurred,
+                    })}
+                  >
+                    {splitChildren}
+                  </div>
+                </DeckSplitViewContext.Provider>
+              </ColumnIndexContext.Provider>,
+              element,
+              String(index),
+            ),
+          )}
+        </TimelineShuffleProvider>
       </>
     );
   },

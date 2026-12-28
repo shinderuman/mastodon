@@ -29,6 +29,7 @@ import { getColumnSkipLinkId } from '../features/ui/components/skip_links';
 
 import { NavigationFocusTarget } from './navigation_focus_target';
 import { useAppHistory } from './router';
+import { TimelineShuffleButton } from './timeline_shuffle_button';
 
 export const messages = defineMessages({
   show: { id: 'column_header.show_settings', defaultMessage: 'Show settings' },
@@ -400,6 +401,7 @@ export const ColumnHeader: React.FC<Props> = ({
         )}
 
         <div className='column-header__buttons'>
+          <TimelineShuffleButton onScrollToTop={onClick} />
           {extraButton}
           {collapseButton}
         </div>

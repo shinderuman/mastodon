@@ -282,6 +282,7 @@
   "column_header.moveLeft_settings": "カラムを左に移動する",
   "column_header.moveRight_settings": "カラムを右に移動する",
   "column_header.pin": "ピン留めする",
+  "column_header.shuffle": "投稿をランダムに並べ替える",
   "column_header.show_settings": "設定を表示",
   "column_header.unpin": "ピン留めを外す",
   "column_search.cancel": "キャンセル",

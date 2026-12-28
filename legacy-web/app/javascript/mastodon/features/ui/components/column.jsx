@@ -4,6 +4,7 @@ import { PureComponent } from 'react';
 import { debounce } from 'lodash';
 
 import ColumnHeader from '../../../components/column_header';
+import { TimelineShuffleProvider } from '../util/timeline_shuffle_context';
 import { isMobile } from '../../../is_mobile';
 import { scrollTop } from '../../../scroll';
 
@@ -61,16 +62,18 @@ export default class Column extends PureComponent {
       <ColumnHeader icon={icon} iconComponent={iconComponent} active={active} title={heading} onClick={this.handleHeaderClick} columnHeaderId={columnHeaderId} showBackButton={alwaysShowBackButton} />
     );
     return (
-      <div
-        ref={this.setRef}
-        role='region'
-        aria-labelledby={columnHeaderId}
-        className='column'
-        onScroll={this.handleScroll}
-      >
-        {header}
-        {children}
-      </div>
+      <TimelineShuffleProvider>
+        <div
+          ref={this.setRef}
+          role='region'
+          aria-labelledby={columnHeaderId}
+          className='column'
+          onScroll={this.handleScroll}
+        >
+          {header}
+          {children}
+        </div>
+      </TimelineShuffleProvider>
     );
   }
 

@@ -1,5 +1,5 @@
 import PropTypes from 'prop-types';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import ImmutablePureComponent from 'react-immutable-pure-component';
@@ -14,6 +14,8 @@ import { PinnedShowAllButton } from '@/mastodon/features/account_timeline/compon
 import { useDeckColumn, useDeckSplitView, useDeckRules } from 'mastodon/features/ui/util/deck_context';
 import { partitionTimelineEntries } from 'mastodon/features/ui/util/deck_layout';
 import { evaluateDeckRules } from 'mastodon/features/ui/util/deck_rules';
+import { reconcileTimelineShuffle, shuffledTimelineEntries } from 'mastodon/features/ui/util/timeline_shuffle';
+import { useTimelineShuffle } from 'mastodon/features/ui/util/timeline_shuffle_context';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { StatusQuoteManager } from '../components/status_quoted';
@@ -21,6 +23,8 @@ import { StatusQuoteManager } from '../components/status_quoted';
 import { LoadGap } from './load_gap';
 import ScrollableList from './scrollable_list';
 
+
+const classifyTimelineItem = id => id === TIMELINE_GAP ? 'gap' : isNonStatusId(id) ? 'other' : 'post';
 
 class StatusList extends ImmutablePureComponent {
 
@@ -51,6 +55,7 @@ class StatusList extends ImmutablePureComponent {
     splitIndex: PropTypes.number,
     splitCount: PropTypes.number,
     presentations: PropTypes.instanceOf(Map),
+    shuffledEntries: PropTypes.array,
   };
 
   static defaultProps = {
@@ -71,17 +76,17 @@ class StatusList extends ImmutablePureComponent {
   }
 
   render () {
-    const { statusIds, featuredStatusIds, onLoadMore, timelineId, statusProps, splitIndex, splitCount, presentations, ...other }  = this.props;
+    const { statusIds, featuredStatusIds, onLoadMore, timelineId, statusProps, splitIndex, splitCount, presentations, shuffledEntries, ...other }  = this.props;
     const { isLoading, isPartial } = other;
 
     if (isPartial) {
       return <RegenerationIndicator />;
     }
 
-    const entries = (splitIndex == null ? statusIds.toArray().map((id, index) => ({ id, index })) : partitionTimelineEntries(
+    const entries = (shuffledEntries ?? (splitIndex == null ? statusIds.toArray().map((id, index) => ({ id, index })) : partitionTimelineEntries(
       statusIds.toArray(), splitCount, splitIndex,
-      id => id === TIMELINE_GAP ? 'gap' : isNonStatusId(id) ? 'other' : 'post',
-    )).filter(({ id }) => !presentations?.get(id)?.hidePost);
+      classifyTimelineItem,
+    ))).filter(({ id }) => !presentations?.get(id)?.hidePost);
 
     let scrollableContent = (isLoading || entries.length > 0) ? (
       entries.map(({ id: statusId, index }) => {
@@ -152,6 +157,23 @@ export default function DeckStatusList(props) {
   const positions = deck?.count && props.onScrollToTop ? deck.scrollPositions : null;
   const scrollKey = splitIndex == null ? props.scrollKey : `${props.scrollKey}:split:${splitIndex}`;
   const timelineId = props.timelineId;
+  const shuffle = useTimelineShuffle();
+  const registerShuffleView = shuffle?.register;
+  const updateShuffle = shuffle?.update;
+  const shuffleCount = splitIndex == null ? 1 : (deck?.count ?? 1);
+  const shuffleInput = useMemo(() => ({
+    key: `${timelineId ?? ''}:${props.scrollKey}`,
+    count: shuffleCount,
+    items: props.statusIds.toArray(),
+    classify: classifyTimelineItem,
+  }), [props.scrollKey, props.statusIds, shuffleCount, timelineId]);
+  useLayoutEffect(() => registerShuffleView?.(), [registerShuffleView]);
+  useLayoutEffect(() => { updateShuffle?.(shuffleInput); }, [shuffleInput, updateShuffle]);
+  const shuffleState = shuffle?.timeline;
+  const shuffledEntries = useMemo(() => {
+    if (!shuffleState?.lanes) return undefined;
+    return shuffledTimelineEntries(reconcileTimelineShuffle(shuffleState, shuffleInput), splitIndex ?? 0);
+  }, [shuffleInput, shuffleState, splitIndex]);
   const rules = useDeckRules(deck?.uuid, splitIndex == null ? 'source' : `split:${splitIndex}`);
   const statuses = useAppSelector(state => rules.length ? state.statuses : null);
   const accounts = useAppSelector(state => rules.length ? state.accounts : null);
@@ -209,6 +231,7 @@ export default function DeckStatusList(props) {
     splitIndex={splitIndex}
     splitCount={deck?.count}
     presentations={presentations}
+    shuffledEntries={shuffledEntries}
     onScrollToTop={positions ? onScrollToTop : props.onScrollToTop}
     onScroll={positions ? onScroll : props.onScroll}
   />;

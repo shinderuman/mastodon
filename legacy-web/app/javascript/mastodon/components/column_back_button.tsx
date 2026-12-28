@@ -8,8 +8,10 @@ import { getColumnSkipLinkId } from 'mastodon/features/ui/components/skip_links'
 import { ButtonInTabsBar } from 'mastodon/features/ui/util/columns_context';
 
 import { useColumnIndexContext } from '../features/ui/util/deck_context';
+import { useTimelineShuffle } from '../features/ui/util/timeline_shuffle_context';
 
 import { useAppHistory } from './router';
+import { TimelineShuffleButton } from './timeline_shuffle_button';
 
 type OnClickCallback = () => void;
 
@@ -32,6 +34,7 @@ export const ColumnBackButton: React.FC<{ onClick?: OnClickCallback }> = ({
 }) => {
   const handleClick = useHandleClick(onClick);
   const columnIndex = useColumnIndexContext();
+  const shuffle = useTimelineShuffle();
 
   const component = (
     <button
@@ -49,5 +52,18 @@ export const ColumnBackButton: React.FC<{ onClick?: OnClickCallback }> = ({
     </button>
   );
 
-  return <ButtonInTabsBar>{component}</ButtonInTabsBar>;
+  return (
+    <ButtonInTabsBar>
+      {shuffle?.views ? (
+        <div className='column-header column-back-button-row'>
+          {component}
+          <div className='column-header__buttons'>
+            <TimelineShuffleButton />
+          </div>
+        </div>
+      ) : (
+        component
+      )}
+    </ButtonInTabsBar>
+  );
 };

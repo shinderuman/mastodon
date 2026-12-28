@@ -4261,6 +4261,12 @@ a.account__display-name {
   }
 }
 
+.column-back-button-row > .column-back-button {
+  flex: 1 1 auto;
+  width: auto;
+  border: 0;
+}
+
 .column-header__back-button {
   display: flex;
   align-items: center;

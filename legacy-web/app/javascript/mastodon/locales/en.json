@@ -476,6 +476,7 @@
   "column_header.moveLeft_settings": "Move column to the left",
   "column_header.moveRight_settings": "Move column to the right",
   "column_header.pin": "Pin",
+  "column_header.shuffle": "Shuffle posts",
   "column_header.show_settings": "Show settings",
   "column_header.unpin": "Unpin",
   "column_search.cancel": "Cancel",
