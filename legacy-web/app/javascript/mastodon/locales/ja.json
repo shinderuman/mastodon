@@ -380,6 +380,7 @@
   "deck.layout.split_count": "分割数",
   "deck.layout.swap": "上下を入れ替える",
   "deck.layout.title": "カラムレイアウト",
+  "deck.private_bluesky.sources": "Blueskyの非公開フィード",
   "deck.rules.all_splits": "分割先共通",
   "deck.rules.author_and_images_only": "投稿者と画像だけを表示",
   "deck.rules.blur": "分割カラムのぼかしを切り替える",

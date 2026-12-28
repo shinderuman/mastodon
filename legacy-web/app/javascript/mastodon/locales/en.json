@@ -604,6 +604,7 @@
   "deck.layout.split_count": "Split views",
   "deck.layout.swap": "Swap top and bottom",
   "deck.layout.title": "Column layout",
+  "deck.private_bluesky.sources": "Private Bluesky sources",
   "deck.rules.all_splits": "All split views",
   "deck.rules.author_and_images_only": "Show only the author and images",
   "deck.rules.blur": "Toggle blur in split columns",

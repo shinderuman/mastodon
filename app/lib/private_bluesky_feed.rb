@@ -1,0 +1,43 @@
+# frozen_string_literal: true
+
+module PrivateBlueskyFeed
+  MAX_PAGE_SIZE = 80
+  CDN_HOST = 'cdn.bsky.app'
+  DID_PATTERN = /\Adid:plc:[a-z2-7]{24}\z/
+
+  module_function
+
+  def dids
+    ENV.fetch('PRIVATE_BLUESKY_DIDS', '').split(',').map(&:strip).select { |did| did.match?(DID_PATTERN) }.uniq
+  end
+
+  def owner
+    username = ENV['PRIVATE_BLUESKY_OWNER'].presence
+    Account.local.find_by(username: username) if username && dids.present?
+  end
+
+  def enabled_for?(account)
+    account&.local? && ENV['PRIVATE_BLUESKY_OWNER'].present? && account.username == ENV['PRIVATE_BLUESKY_OWNER'] && dids.present?
+  end
+
+  def sources(account)
+    PrivateBlueskySource.where(account: account, did: dids)
+  end
+
+  def posts(account)
+    PrivateBlueskyPost.where(private_bluesky_source_id: sources(account).select(:id))
+  end
+
+  def saved_posts(account)
+    PrivateBlueskyPost.where(private_bluesky_source_id: PrivateBlueskySource.where(account: account).select(:id)).favourited
+  end
+
+  def image_url(value)
+    return unless value.is_a?(String)
+
+    uri = Addressable::URI.parse(value)
+    value if uri.scheme == 'https' && uri.host == CDN_HOST && uri.userinfo.nil? && (uri.port.nil? || uri.port == 443)
+  rescue Addressable::URI::InvalidURIError
+    nil
+  end
+end

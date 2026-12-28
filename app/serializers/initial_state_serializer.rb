@@ -18,6 +18,11 @@ class InitialStateSerializer < ActiveModel::Serializer
 
     if object.current_account
       store[:me]                = object.current_account.id.to_s
+      store[:private_bluesky_feed] = PrivateBlueskyFeed.enabled_for?(object.current_account)
+      if store[:private_bluesky_feed]
+        sources = PrivateBlueskyFeed.sources(object.current_account).index_by(&:did)
+        store[:private_bluesky_sources] = PrivateBlueskyFeed.dids.map { |did| { did: did, handle: sources[did]&.handle.presence || did } }
+      end
       store[:boost_modal]       = object_account_user.setting_boost_modal
       store[:quick_boosting]    = object_account_user.setting_quick_boosting
       store[:delete_modal]      = object_account_user.setting_delete_modal

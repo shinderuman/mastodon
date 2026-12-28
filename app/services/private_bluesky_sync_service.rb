@@ -1,0 +1,102 @@
+# frozen_string_literal: true
+
+class PrivateBlueskySyncService < BaseService
+  API = 'https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed'
+  OMIT_LABELS = %w(!hide !no-unauthenticated).freeze
+  SENSITIVE_LABELS = %w(porn sexual nudity graphic-media).freeze
+
+  def call(source, backfill: false)
+    @source = source
+    return if backfill && (source.backfill_complete? || source.backfill_cursor.blank?)
+
+    cursor = backfill ? source.backfill_cursor : nil
+    page = fetch(cursor)
+    previously_known = source.private_bluesky_posts.exists?
+    loop do
+      entries = page.fetch('feed')
+      known = previously_known && source.private_bluesky_posts.where(uri: entries.filter_map { |entry| entry.dig('post', 'uri') }).exists?
+      source.transaction do
+        entries.each { |entry| import(entry) }
+        if backfill || !previously_known
+          next_cursor = page['cursor'].presence
+          next_cursor = nil if next_cursor == cursor
+          source.update!(backfill_cursor: next_cursor, backfill_complete: next_cursor.nil?)
+        end
+      end
+      break if backfill || !previously_known || known || page['cursor'].blank? || page['cursor'] == cursor
+
+      cursor = page['cursor']
+      page = fetch(cursor)
+    end
+  end
+
+  private
+
+  def fetch(cursor)
+    uri = Addressable::URI.parse(API)
+    uri.query_values = { actor: @source.did, limit: 100, filter: 'posts_no_replies', cursor: cursor }.compact
+    Request.new(:get, uri.to_s).perform do |response|
+      raise Mastodon::UnexpectedResponseError, response unless response.code == 200
+
+      JSON.parse(response.body.to_s)
+    end
+  end
+
+  def import(entry)
+    post = entry['post']
+    return unless post && post.dig('author', 'did') == @source.did && !entry.dig('reason', '$type').to_s.end_with?('#reasonRepost')
+
+    record = post['record']
+    return unless record.is_a?(Hash) && record['$type'] == 'app.bsky.feed.post'
+    match = post['uri'].to_s.match(%r{\Aat://#{Regexp.escape(@source.did)}/app\.bsky\.feed\.post/([A-Za-z0-9._~:-]+)\z})
+    return unless match
+
+    labels = (Array(post['labels']) + Array(post.dig('author', 'labels'))).reject { |label| label['neg'] }.pluck('val')
+    return if (labels & OMIT_LABELS).present?
+
+    author = post['author']
+    @source.update!(handle: author['handle'].to_s, display_name: author['displayName'].to_s, avatar_url: PrivateBlueskyFeed.image_url(author['avatar']))
+    published_at = Time.iso8601(record['createdAt'])
+    entry_record = @source.private_bluesky_posts.find_or_initialize_by(uri: post['uri'])
+    images = images_for(post['embed'])
+    media_changed = entry_record.new_record? || entry_record.cid != post['cid'] || (images.present? && entry_record.private_bluesky_media.empty?)
+    entry_record.assign_attributes(
+      cid: post['cid'],
+      source_url: "https://bsky.app/profile/#{@source.did}/post/#{match[1]}",
+      text: record['text'].to_s,
+      published_at: published_at,
+      sensitive: (labels & SENSITIVE_LABELS).present?
+    )
+    entry_record.save!
+    sync_media(entry_record, images) if media_changed
+  rescue ArgumentError, TypeError => e
+    Rails.logger.warn("Private Bluesky invalid post for #{@source.did}: #{e.class}")
+  end
+
+  def images_for(embed)
+    return [] unless embed.is_a?(Hash)
+
+    embed = embed['media'] if embed['$type'] == 'app.bsky.embed.recordWithMedia#view'
+    embed.is_a?(Hash) && embed['$type'] == 'app.bsky.embed.images#view' ? Array(embed['images']) : []
+  end
+
+  def sync_media(post, images)
+    urls = []
+    images.take(4).each_with_index do |image, index|
+      full = PrivateBlueskyFeed.image_url(image['fullsize'])
+      thumb = PrivateBlueskyFeed.image_url(image['thumb'])
+      next unless full && thumb
+
+      urls << full
+      medium = post.private_bluesky_media.find_or_initialize_by(remote_url: full)
+      medium.update!(
+        preview_url: thumb,
+        description: image['alt'].to_s,
+        position: index,
+        width: image.dig('aspectRatio', 'width'),
+        height: image.dig('aspectRatio', 'height')
+      )
+    end
+    post.private_bluesky_media.where.not(remote_url: urls).destroy_all
+  end
+end

@@ -370,6 +370,11 @@ namespace :api, format: false do
 
   namespace :web do
     resource :settings, only: [:update]
+    get 'private_bluesky/posts', to: 'private_bluesky#posts', as: :private_bluesky_posts
+    get 'private_bluesky/favourites', to: 'private_bluesky#favourites', as: :private_bluesky_favourites
+    post 'private_bluesky/posts/:id/favourite', to: 'private_bluesky#favourite'
+    post 'private_bluesky/posts/:id/unfavourite', to: 'private_bluesky#unfavourite'
+    post 'private_bluesky/posts/:id/retry_media', to: 'private_bluesky#retry_media'
     resources :embeds, only: [:show]
     resources :push_subscriptions, only: [:create, :destroy, :update]
   end

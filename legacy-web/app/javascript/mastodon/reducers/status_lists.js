@@ -34,6 +34,7 @@ import {
 import {
   PINNED_STATUSES_FETCH_SUCCESS,
 } from '../actions/pin_statuses';
+import { PRIVATE_BLUESKY_FETCH_REQUEST, PRIVATE_BLUESKY_FETCH_SUCCESS, PRIVATE_BLUESKY_FETCH_FAIL } from '../actions/private_bluesky';
 import {
   TRENDS_STATUSES_FETCH_REQUEST,
   TRENDS_STATUSES_FETCH_SUCCESS,
@@ -44,6 +45,11 @@ import {
 } from '../actions/trends';
 
 const initialState = ImmutableMap({
+  privateBluesky: ImmutableMap({
+    next: null,
+    loaded: false,
+    items: ImmutableOrderedSet(),
+  }),
   favourites: ImmutableMap({
     next: null,
     loaded: false,
@@ -106,6 +112,20 @@ const removeOneFromList = (state, listType, status) => {
 /** @type {import('@reduxjs/toolkit').Reducer<typeof initialState>} */
 export default function statusLists(state = initialState, action) {
   switch(action.type) {
+  case PRIVATE_BLUESKY_FETCH_REQUEST:
+    return state.setIn(['privateBluesky', 'isLoading'], true);
+  case PRIVATE_BLUESKY_FETCH_FAIL:
+    return state.setIn(['privateBluesky', 'isLoading'], false);
+  case PRIVATE_BLUESKY_FETCH_SUCCESS:
+    return state.update('privateBluesky', list => {
+      const ids = ImmutableOrderedSet(action.statuses.map(status => status.id));
+      return list.withMutations(map => {
+        map.set('items', action.expand ? map.get('items').union(ids) : ids.union(map.get('items')));
+        if (action.expand || !map.get('loaded') || (!map.get('next') && map.get('items').size <= 80)) map.set('next', action.next);
+        map.set('isLoading', false);
+        map.set('loaded', true);
+      });
+    });
   case FAVOURITED_STATUSES_FETCH_REQUEST:
   case FAVOURITED_STATUSES_EXPAND_REQUEST:
     return state.setIn(['favourites', 'isLoading'], true);

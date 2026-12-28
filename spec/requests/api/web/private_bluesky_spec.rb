@@ -1,0 +1,73 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe 'Private Bluesky reader' do
+  let(:owner) { Fabricate(:user) }
+  let(:did) { 'did:plc:mfnlko5bbxt7f4rqd2f5b3ax' }
+  let!(:source) { PrivateBlueskySource.create!(account: owner.account, did: did, handle: 'example.bsky.social') }
+  let!(:external_post) do
+    source.private_bluesky_posts.create!(uri: "at://#{did}/app.bsky.feed.post/abc", cid: 'cid', text: '<private text>', source_url: "https://bsky.app/profile/#{did}/post/abc", published_at: 1.hour.ago)
+  end
+
+  around do |example|
+    ClimateControl.modify PRIVATE_BLUESKY_OWNER: owner.account.username, PRIVATE_BLUESKY_DIDS: did do
+      example.run
+    end
+  end
+
+  it 'requires authentication and does not return a private post' do
+    get '/api/web/private_bluesky/posts'
+
+    expect(response).to have_http_status(422)
+    expect(response.body).not_to include(external_post.text)
+  end
+
+  it 'does not allow another signed-in account to access the private feed' do
+    sign_in Fabricate(:user)
+    get '/api/web/private_bluesky/posts'
+
+    expect(response).to have_http_status(404)
+    expect(response.body).not_to include(external_post.text)
+  end
+
+  context 'as the owner' do
+    before { sign_in owner }
+
+    it 'serves the private feed with a non-cacheable response' do
+      get '/api/web/private_bluesky/posts'
+
+      expect(response).to have_http_status(200)
+      expect(response.headers['Cache-Control']).to include('no-store')
+      expect(response.parsed_body[:statuses].pluck(:id)).to eq([external_post.virtual_id])
+      expect(response.parsed_body[:statuses].first[:content]).to include('&lt;private text&gt;')
+    end
+
+    it 'stores and removes a local favourite without creating a Mastodon status' do
+      expect do
+        post "/api/web/private_bluesky/posts/#{external_post.id}/favourite"
+      end.not_to change(Status, :count)
+
+      expect(response).to have_http_status(200)
+      expect(external_post.reload.favourited_at).to be_present
+
+      post "/api/web/private_bluesky/posts/#{external_post.id}/unfavourite"
+      expect(response).to have_http_status(200)
+      expect(external_post.reload.favourited_at).to be_nil
+    end
+
+    it 'paginates native and private favourites in a single shuffled sequence' do
+      favourite = Fabricate(:favourite, account: owner.account)
+      external_post.update!(favourited_at: Time.current)
+
+      get '/api/web/private_bluesky/favourites', params: { shuffle: true, limit: 1 }
+      expect(response).to have_http_status(200)
+      first_ids = response.parsed_body.pluck(:id)
+      next_url = response.headers['Link'][/<([^>]+)>/, 1]
+      get URI.parse(next_url).request_uri
+
+      expect(response).to have_http_status(200)
+      expect(first_ids + response.parsed_body.pluck(:id)).to match_array([favourite.status_id.to_s, external_post.virtual_id])
+    end
+  end
+end

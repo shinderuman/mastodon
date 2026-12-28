@@ -23,6 +23,8 @@ interface InitialStateMeta {
   locale: string;
   mascot: string | null;
   me?: string;
+  private_bluesky_feed?: boolean;
+  private_bluesky_sources?: { did: string; handle: string }[];
   moved_to_account_id?: string;
   owner?: string;
   profile_directory: boolean;
@@ -122,6 +124,8 @@ export const forceSingleColumn = !getMeta('advanced_layout');
 export const limitedFederationMode = getMeta('limited_federation_mode');
 export const mascot = getMeta('mascot');
 export const me = getMeta('me');
+export const privateBlueskyFeed = getMeta('private_bluesky_feed') ?? false;
+export const privateBlueskySources = getMeta('private_bluesky_sources') ?? [];
 export const movedToAccountId = getMeta('moved_to_account_id');
 export const owner = getMeta('owner');
 export const profile_directory = getMeta('profile_directory');

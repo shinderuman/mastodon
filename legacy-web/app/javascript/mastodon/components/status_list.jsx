@@ -9,6 +9,7 @@ import { debounce } from 'lodash';
 import { scrollTopTimeline, TIMELINE_GAP, TIMELINE_PINNED_VIEW_ALL, TIMELINE_SUGGESTIONS } from 'mastodon/actions/timelines';
 import { isNonStatusId } from 'mastodon/actions/timelines_typed';
 import { RegenerationIndicator } from 'mastodon/components/regeneration_indicator';
+import { PrivateBlueskyStatus } from 'mastodon/components/private_bluesky_status';
 import { InlineFollowSuggestions } from 'mastodon/features/home_timeline/components/inline_follow_suggestions';
 import { PinnedShowAllButton } from '@/mastodon/features/account_timeline/components/pinned_statuses';
 import { useDeckColumn, useDeckSplitView, useDeckRules } from 'mastodon/features/ui/util/deck_context';
@@ -16,6 +17,7 @@ import { partitionTimelineEntries } from 'mastodon/features/ui/util/deck_layout'
 import { evaluateDeckRules } from 'mastodon/features/ui/util/deck_rules';
 import { reconcileTimelineShuffle, shuffledTimelineEntries } from 'mastodon/features/ui/util/timeline_shuffle';
 import { useTimelineShuffle } from 'mastodon/features/ui/util/timeline_shuffle_context';
+import { privateBlueskyPostId } from 'mastodon/features/ui/util/private_bluesky';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { StatusQuoteManager } from '../components/status_quoted';
@@ -105,6 +107,9 @@ class StatusList extends ImmutablePureComponent {
             />
           );
         default:
+          if (privateBlueskyPostId(statusId)) {
+            return <PrivateBlueskyStatus key={statusId} id={statusId} deckPresentation={presentations?.get(statusId)} />;
+          }
           return (
             <StatusQuoteManager
               key={statusId}

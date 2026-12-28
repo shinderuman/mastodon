@@ -7,6 +7,7 @@ import { debounce } from 'lodash';
 import { scrollTopTimeline, loadPending } from '@/mastodon/actions/timelines';
 import { isNonStatusId } from '@/mastodon/actions/timelines_typed';
 import StatusList from '@/mastodon/components/status_list';
+import { mergePrivateBlueskyTimeline, selectedPrivateBlueskySources } from '../util/private_bluesky';
 import { me } from '@/mastodon/initial_state';
 
 const makeGetStatusIds = (pending = false) => createSelector([
@@ -56,14 +57,20 @@ const makeMapStateToProps = () => {
    * @param {boolean} [props.initialLoadingState]
    * @param {number} [props.maxItems]
    */
-  const mapStateToProps = (state, { timelineId, initialLoadingState = true, maxItems }) => ({
-    statusIds: getStatusIds(state, { type: timelineId, maxItems }),
-    lastId:    state.getIn(['timelines', timelineId, 'items'])?.last(),
-    isLoading: state.getIn(['timelines', timelineId, 'isLoading'], initialLoadingState),
-    isPartial: state.getIn(['timelines', timelineId, 'isPartial'], false),
-    hasMore:   state.getIn(['timelines', timelineId, 'hasMore']),
-    numPending: getPendingStatusIds(state, { type: timelineId }).size,
-  });
+  const mapStateToProps = (state, { timelineId, initialLoadingState = true, maxItems, includePrivateBluesky }) => {
+    const nativeIds = getStatusIds(state, { type: timelineId, maxItems });
+    const external = state.getIn(['status_lists', 'privateBluesky']);
+    const selected = selectedPrivateBlueskySources(state);
+    const externalIds = includePrivateBluesky ? external.get('items').filter(id => selected.includes(state.statuses.getIn([id, 'private_bluesky_did']))).toList() : ImmutableList();
+    return {
+      statusIds: includePrivateBluesky ? mergePrivateBlueskyTimeline(nativeIds, externalIds, state.statuses) : nativeIds,
+      lastId: state.getIn(['timelines', timelineId, 'items'])?.last(),
+      isLoading: state.getIn(['timelines', timelineId, 'isLoading'], initialLoadingState) || !!(includePrivateBluesky && external.get('isLoading')),
+      isPartial: state.getIn(['timelines', timelineId, 'isPartial'], false),
+      hasMore: state.getIn(['timelines', timelineId, 'hasMore']) || !!(includePrivateBluesky && external.get('next')),
+      numPending: getPendingStatusIds(state, { type: timelineId }).size,
+    };
+  };
 
   return mapStateToProps;
 };

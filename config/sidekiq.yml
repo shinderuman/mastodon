@@ -12,6 +12,10 @@
 :scheduler:
   :listened_queues_only: true
   :schedule:
+    private_bluesky_scheduler:
+      every: '2m'
+      class: Scheduler::PrivateBlueskyScheduler
+      queue: scheduler
     scheduled_statuses_scheduler:
       every: '5m'
       class: Scheduler::ScheduledStatusesScheduler

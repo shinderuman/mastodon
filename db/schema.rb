@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_23_145826) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1103,6 +1103,56 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_23_145826) do
     t.string "url"
   end
 
+  create_table "private_bluesky_media", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.text "description", default: "", null: false
+    t.string "file_content_type"
+    t.string "file_file_name"
+    t.integer "file_file_size"
+    t.integer "file_storage_schema_version"
+    t.datetime "file_updated_at"
+    t.integer "height"
+    t.integer "position", null: false
+    t.string "preview_url", null: false
+    t.bigint "private_bluesky_post_id", null: false
+    t.string "remote_url", null: false
+    t.datetime "updated_at", null: false
+    t.integer "width"
+    t.index ["private_bluesky_post_id", "remote_url"], name: "index_private_bluesky_media_on_post_and_remote_url", unique: true
+    t.index ["private_bluesky_post_id"], name: "index_private_bluesky_media_on_private_bluesky_post_id"
+  end
+
+  create_table "private_bluesky_posts", force: :cascade do |t|
+    t.string "cid", null: false
+    t.datetime "created_at", null: false
+    t.datetime "favourited_at"
+    t.bigint "private_bluesky_source_id", null: false
+    t.datetime "published_at", null: false
+    t.boolean "sensitive", default: false, null: false
+    t.string "source_url", null: false
+    t.text "text", default: "", null: false
+    t.datetime "updated_at", null: false
+    t.string "uri", null: false
+    t.index ["favourited_at"], name: "index_private_bluesky_posts_on_favourited_at"
+    t.index ["private_bluesky_source_id", "published_at", "id"], name: "index_private_bluesky_posts_on_source_and_published_at"
+    t.index ["private_bluesky_source_id"], name: "index_private_bluesky_posts_on_private_bluesky_source_id"
+    t.index ["private_bluesky_source_id", "uri"], name: "index_private_bluesky_posts_on_source_and_uri", unique: true
+  end
+
+  create_table "private_bluesky_sources", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.string "avatar_url"
+    t.boolean "backfill_complete", default: false, null: false
+    t.string "backfill_cursor"
+    t.datetime "created_at", null: false
+    t.string "did", null: false
+    t.string "display_name", default: "", null: false
+    t.string "handle", default: "", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id", "did"], name: "index_private_bluesky_sources_on_account_id_and_did", unique: true
+    t.index ["account_id"], name: "index_private_bluesky_sources_on_account_id"
+  end
+
   create_table "quotes", id: :bigint, default: -> { "timestamp_id('quotes'::text)" }, force: :cascade do |t|
     t.bigint "account_id", null: false
     t.string "activity_uri"
@@ -1687,6 +1737,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_23_145826) do
   add_foreign_key "preview_card_trends", "preview_cards", on_delete: :cascade
   add_foreign_key "preview_cards", "accounts", column: "author_account_id", on_delete: :nullify
   add_foreign_key "preview_cards", "accounts", column: "unverified_author_account_id", on_delete: :nullify
+  add_foreign_key "private_bluesky_media", "private_bluesky_posts", on_delete: :cascade
+  add_foreign_key "private_bluesky_posts", "private_bluesky_sources", on_delete: :cascade
+  add_foreign_key "private_bluesky_sources", "accounts", on_delete: :cascade
   add_foreign_key "quotes", "accounts", column: "quoted_account_id", on_delete: :nullify
   add_foreign_key "quotes", "accounts", on_delete: :cascade
   add_foreign_key "quotes", "statuses", column: "quoted_status_id", on_delete: :nullify

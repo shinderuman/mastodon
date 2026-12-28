@@ -4,6 +4,10 @@ import api from 'mastodon/api';
 import { apiGetContext, apiSetQuotePolicy } from 'mastodon/api/statuses';
 import type { ApiStatusJSON } from 'mastodon/api_types/statuses';
 import {
+  privateBlueskyNumericId,
+  privateBlueskyPostId,
+} from 'mastodon/features/ui/util/private_bluesky';
+import {
   createAppThunk,
   createDataLoadingThunk,
 } from 'mastodon/store/typed_functions';
@@ -53,6 +57,18 @@ export const retryStatusMedia = createAppThunk(
     { statusId, mediaIds }: { statusId: string; mediaIds: string[] },
     { dispatch },
   ) => {
+    if (privateBlueskyPostId(statusId)) {
+      const { data } = await api().post<{
+        status: ApiStatusJSON;
+        succeeded: string[];
+      }>(
+        `/api/web/private_bluesky/posts/${privateBlueskyNumericId(statusId)}/retry_media`,
+        { media_ids: mediaIds },
+      );
+      dispatch(importFetchedStatuses([data.status]));
+      return data.succeeded;
+    }
+
     // The existing media proxy downloads uncached attachments before sending
     // its redirect. Avoid following that redirect and downloading the image
     // into JavaScript; the gallery will request the newly cached preview.
@@ -76,7 +92,9 @@ export const retryStatusMedia = createAppThunk(
 
     return mediaIds.filter((id, index) => {
       const download = downloads[index];
-      const attachment = data.media_attachments.find((media) => media.id === id);
+      const attachment = data.media_attachments.find(
+        (media) => media.id === id,
+      );
       if (
         download?.status !== 'fulfilled' ||
         !attachment?.url ||

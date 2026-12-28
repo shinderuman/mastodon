@@ -5,6 +5,11 @@ import { FormattedMessage } from 'react-intl';
 import { fromJS } from 'immutable';
 
 import { changeSetting } from 'mastodon/actions/settings';
+import { expandedHashtagTimeline } from 'mastodon/hashtag_timeline';
+import {
+  privateBlueskyFeed,
+  privateBlueskySources,
+} from 'mastodon/initial_state';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { useDeckColumnLabel } from '../util/deck_column_labels';
@@ -16,6 +21,7 @@ import {
   normalizeDeckLayout,
 } from '../util/deck_layout';
 import type { DeckLayout, DeckColumnSplit } from '../util/deck_layout';
+import { selectedPrivateBlueskySources } from '../util/private_bluesky';
 
 export const DeckColumnSettings: React.FC<{
   uuid: string;
@@ -25,6 +31,27 @@ export const DeckColumnSettings: React.FC<{
   const layout = useAppSelector(selectDeckLayout);
   const columnLabel = useDeckColumnLabel();
   const dispatch = useAppDispatch();
+  const selectedSources = useAppSelector(selectedPrivateBlueskySources);
+  const showBlueskySettings =
+    privateBlueskyFeed &&
+    columnType === 'HASHTAG' &&
+    columns
+      .find((column) => column.uuid === uuid)
+      ?.params?.id?.toLowerCase() === expandedHashtagTimeline.tag.toLowerCase();
+  const handleBlueskySource = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const { value, checked } = event.target;
+      dispatch(
+        changeSetting(
+          ['privateBlueskySources'],
+          checked
+            ? selectedSources.push(value)
+            : selectedSources.filterNot((did) => did === value),
+        ),
+      );
+    },
+    [dispatch, selectedSources],
+  );
 
   const group = layout.groups.find(
     ({ top, bottom }) => top === uuid || bottom === uuid,
@@ -138,6 +165,27 @@ export const DeckColumnSettings: React.FC<{
 
   return (
     <div className='deck-column-settings'>
+      {showBlueskySettings && (
+        <>
+          <h3 className='deck-settings-heading'>
+            <FormattedMessage
+              id='deck.private_bluesky.sources'
+              defaultMessage='Private Bluesky sources'
+            />
+          </h3>
+          {privateBlueskySources.map((source) => (
+            <label key={source.did} className='deck-column-settings__check'>
+              <input
+                type='checkbox'
+                value={source.did}
+                checked={selectedSources.includes(source.did)}
+                onChange={handleBlueskySource}
+              />
+              {source.handle}
+            </label>
+          ))}
+        </>
+      )}
       <h3 className='deck-settings-heading'>
         <FormattedMessage
           id='deck.layout.title'

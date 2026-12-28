@@ -11,12 +11,15 @@ import { isEqual } from 'lodash';
 
 import TagIcon from '@/material-icons/400-24px/tag.svg?react';
 import { addColumn, removeColumn, moveColumn } from 'mastodon/actions/columns';
+import { fetchPrivateBlueskyPosts } from 'mastodon/actions/private_bluesky';
 import { connectHashtagStream } from 'mastodon/actions/streaming';
 import { expandHashtagTimeline, clearTimeline } from 'mastodon/actions/timelines';
 import Column from 'mastodon/components/column';
 import ColumnHeader from 'mastodon/components/column_header';
 import { identityContextPropShape, withIdentity } from 'mastodon/identity_context';
-import { remoteTopicFeedAccess, me, localTopicFeedAccess } from 'mastodon/initial_state';
+import { remoteTopicFeedAccess, me, localTopicFeedAccess, privateBlueskyFeed } from 'mastodon/initial_state';
+import { expandedHashtagTimeline } from 'mastodon/hashtag_timeline';
+import { selectedPrivateBlueskySources } from 'mastodon/features/ui/util/private_bluesky';
 
 import StatusListContainer from '../ui/containers/status_list_container';
 
@@ -30,6 +33,7 @@ const mapStateToProps = (state, props) => {
   return ({
     local,
     hasFeedAccess,
+    includePrivateBluesky: privateBlueskyFeed && !local && props.params.id.toLowerCase() === expandedHashtagTimeline.tag.toLowerCase() && !selectedPrivateBlueskySources(state).isEmpty(),
     hasUnread: state.getIn(['timelines', `hashtag:${props.params.id}${local ? ':local' : ''}`, 'unread']) > 0,
   });
 };
@@ -44,6 +48,7 @@ class HashtagTimeline extends PureComponent {
     dispatch: PropTypes.func.isRequired,
     hasUnread: PropTypes.bool,
     multiColumn: PropTypes.bool,
+    includePrivateBluesky: PropTypes.bool,
   };
 
   handlePin = () => {
@@ -118,6 +123,8 @@ class HashtagTimeline extends PureComponent {
   _unsubscribe () {
     this.disconnects.map(disconnect => disconnect());
     this.disconnects = [];
+    clearInterval(this.privateBlueskyPoll);
+    this.privateBlueskyPoll = null;
   }
 
   _unload () {
@@ -135,8 +142,16 @@ class HashtagTimeline extends PureComponent {
     if (hasFeedAccess) {
       this._subscribe(dispatch, id, tags, local);
       dispatch(expandHashtagTimeline(id, { tags, local }));
+      this.startPrivateBlueskyPolling();
     }
   }
+
+  startPrivateBlueskyPolling = () => {
+    clearInterval(this.privateBlueskyPoll);
+    if (!this.props.includePrivateBluesky) return;
+    this.props.dispatch(fetchPrivateBlueskyPosts());
+    this.privateBlueskyPoll = setInterval(() => this.props.dispatch(fetchPrivateBlueskyPosts()), 60_000);
+  };
 
   componentDidMount () {
     this._load();
@@ -149,6 +164,8 @@ class HashtagTimeline extends PureComponent {
     if (id !== params.id || !isEqual(tags, params.tags) || !isEqual(local, prevProps.local)) {
       this._unload();
       this._load();
+    } else if (this.props.includePrivateBluesky !== prevProps.includePrivateBluesky) {
+      this.startPrivateBlueskyPolling();
     }
   }
 
@@ -161,14 +178,25 @@ class HashtagTimeline extends PureComponent {
   };
 
   handleLoadMore = maxId => {
-    const { dispatch, params, local } = this.props;
+    const { dispatch, params, local, includePrivateBluesky } = this.props;
     const { id, tags }  = params;
 
-    dispatch(expandHashtagTimeline(id, { maxId, tags, local }));
+    if (!includePrivateBluesky) {
+      dispatch(expandHashtagTimeline(id, { maxId, tags, local }));
+      return;
+    }
+    dispatch((dispatch, getState) => {
+      const native = getState().getIn(['timelines', `hashtag:${id}${local ? ':local' : ''}`]);
+      if (native && (native.get('hasMore') || (maxId && native.get('items').includes(maxId) && maxId !== native.get('items').last()))) {
+        const nativeMaxId = native.get('items').includes(maxId) ? maxId : native.get('items').last();
+        dispatch(expandHashtagTimeline(id, { maxId: nativeMaxId, tags, local }));
+      }
+      dispatch(fetchPrivateBlueskyPosts(true));
+    });
   };
 
   render () {
-    const { hasUnread, columnId, multiColumn, local, hasFeedAccess } = this.props;
+    const { hasUnread, columnId, multiColumn, local, hasFeedAccess, includePrivateBluesky } = this.props;
     const { id } = this.props.params;
     const pinned = !!columnId;
 
@@ -195,6 +223,7 @@ class HashtagTimeline extends PureComponent {
           trackScroll={!pinned}
           scrollKey={`hashtag_timeline-${columnId}`}
           timelineId={`hashtag:${id}${local ? ':local' : ''}`}
+          includePrivateBluesky={includePrivateBluesky}
           onLoadMore={this.handleLoadMore}
           initialLoadingState={hasFeedAccess}
           emptyMessage={

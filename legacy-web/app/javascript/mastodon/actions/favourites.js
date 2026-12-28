@@ -1,4 +1,5 @@
 import api, { getLinks } from '../api';
+import { privateBlueskyFeed } from '../initial_state';
 
 import { importFetchedStatuses } from './importer';
 
@@ -20,7 +21,8 @@ export function fetchFavouritedStatuses(shuffle = false) {
 
     dispatch(fetchFavouritedStatusesRequest());
 
-    api().get('/api/v1/favourites', { params: { limit: FAVOURITED_STATUSES_PAGE_SIZE, ...(shuffle && { shuffle: true }) } }).then(response => {
+    const path = privateBlueskyFeed ? '/api/web/private_bluesky/favourites' : '/api/v1/favourites';
+    api().get(path, { params: { limit: FAVOURITED_STATUSES_PAGE_SIZE, ...(shuffle && { shuffle: true }) } }).then(response => {
       const next = getLinks(response).refs.find(link => link.rel === 'next');
       dispatch(importFetchedStatuses(response.data));
       dispatch(fetchFavouritedStatusesSuccess(response.data, next ? next.uri : null));
