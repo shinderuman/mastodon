@@ -6,6 +6,16 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
   before_action :set_post, only: [:favourite, :unfavourite, :retry_media]
   before_action :private_response!
 
+  def add_source
+    PrivateBlueskySourceService.new.call(current_account, params[:handle])
+    render json: PrivateBlueskyFeed.source_list(current_account)
+  end
+
+  def remove_source
+    PrivateBlueskyFeed.sources(current_account).find(params[:id]).update!(active: false)
+    render json: PrivateBlueskyFeed.source_list(current_account)
+  end
+
   def posts
     limit = limit_param(DEFAULT_STATUSES_LIMIT, PrivateBlueskyFeed::MAX_PAGE_SIZE)
     scope = PrivateBlueskyFeed.posts(current_account).includes(:private_bluesky_source, :private_bluesky_media)

@@ -19,7 +19,7 @@ import ColumnHeader from 'mastodon/components/column_header';
 import { identityContextPropShape, withIdentity } from 'mastodon/identity_context';
 import { remoteTopicFeedAccess, me, localTopicFeedAccess, privateBlueskyFeed } from 'mastodon/initial_state';
 import { expandedHashtagTimeline } from 'mastodon/hashtag_timeline';
-import { selectedPrivateBlueskySources } from 'mastodon/features/ui/util/private_bluesky';
+import { selectPrivateBlueskyEnabled, selectedPrivateBlueskySources } from 'mastodon/features/ui/util/private_bluesky';
 
 import StatusListContainer from '../ui/containers/status_list_container';
 
@@ -33,7 +33,7 @@ const mapStateToProps = (state, props) => {
   return ({
     local,
     hasFeedAccess,
-    includePrivateBluesky: privateBlueskyFeed && !local && props.params.id.toLowerCase() === expandedHashtagTimeline.tag.toLowerCase() && !selectedPrivateBlueskySources(state).isEmpty(),
+    includePrivateBluesky: privateBlueskyFeed && !local && props.params.id.toLowerCase() === expandedHashtagTimeline.tag.toLowerCase() && selectPrivateBlueskyEnabled(state) && !selectedPrivateBlueskySources(state).isEmpty(),
     hasUnread: state.getIn(['timelines', `hashtag:${props.params.id}${local ? ':local' : ''}`, 'unread']) > 0,
   });
 };

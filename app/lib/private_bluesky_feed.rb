@@ -3,25 +3,29 @@
 module PrivateBlueskyFeed
   MAX_PAGE_SIZE = 80
   CDN_HOST = 'cdn.bsky.app'
-  DID_PATTERN = /\Adid:plc:[a-z2-7]{24}\z/
+  DID_PATTERN = /\Adid:(?:plc:[a-z2-7]{24}|web:[a-zA-Z0-9._:%-]+)\z/
 
   module_function
 
-  def dids
-    ENV.fetch('PRIVATE_BLUESKY_DIDS', '').split(',').map(&:strip).select { |did| did.match?(DID_PATTERN) }.uniq
-  end
-
   def owner
     username = ENV['PRIVATE_BLUESKY_OWNER'].presence
-    Account.local.find_by(username: username) if username && dids.present?
+    Account.local.find_by(username: username) if username
   end
 
   def enabled_for?(account)
-    account&.local? && ENV['PRIVATE_BLUESKY_OWNER'].present? && account.username == ENV['PRIVATE_BLUESKY_OWNER'] && dids.present?
+    account&.local? && ENV['PRIVATE_BLUESKY_OWNER'].present? && account.username == ENV['PRIVATE_BLUESKY_OWNER']
   end
 
   def sources(account)
-    PrivateBlueskySource.where(account: account, did: dids)
+    PrivateBlueskySource.where(account: account, active: true)
+  end
+
+  def source_list(account)
+    sources(account).order(:id).map { |source| { id: source.id.to_s, did: source.did, handle: source.handle.presence || source.did } }
+  end
+
+  def sync_enabled?(account)
+    enabled_for?(account) && Web::Setting.find_by(user: account.user)&.data&.fetch('privateBlueskyEnabled', true) != false
   end
 
   def posts(account)

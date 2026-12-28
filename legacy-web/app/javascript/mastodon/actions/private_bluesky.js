@@ -8,6 +8,7 @@ import { favouriteSuccess, unfavouriteSuccess } from './interactions';
 export const PRIVATE_BLUESKY_FETCH_REQUEST = 'PRIVATE_BLUESKY_FETCH_REQUEST';
 export const PRIVATE_BLUESKY_FETCH_SUCCESS = 'PRIVATE_BLUESKY_FETCH_SUCCESS';
 export const PRIVATE_BLUESKY_FETCH_FAIL = 'PRIVATE_BLUESKY_FETCH_FAIL';
+export const PRIVATE_BLUESKY_SOURCES_UPDATE = 'PRIVATE_BLUESKY_SOURCES_UPDATE';
 
 export function fetchPrivateBlueskyPosts(expand = false) {
   return async (dispatch, getState) => {

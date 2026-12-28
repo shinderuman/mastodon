@@ -370,6 +370,8 @@ namespace :api, format: false do
 
   namespace :web do
     resource :settings, only: [:update]
+    post 'private_bluesky/sources', to: 'private_bluesky#add_source'
+    delete 'private_bluesky/sources/:id', to: 'private_bluesky#remove_source'
     get 'private_bluesky/posts', to: 'private_bluesky#posts', as: :private_bluesky_posts
     get 'private_bluesky/favourites', to: 'private_bluesky#favourites', as: :private_bluesky_favourites
     post 'private_bluesky/posts/:id/favourite', to: 'private_bluesky#favourite'

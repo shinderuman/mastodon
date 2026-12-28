@@ -9,11 +9,12 @@ class PrivateBlueskySyncWorker
 
   def perform(did, backfill = false)
     owner = PrivateBlueskyFeed.owner
-    return unless owner && PrivateBlueskyFeed.dids.include?(did)
+    return unless PrivateBlueskyFeed.sync_enabled?(owner)
 
     continue_backfill = false
     with_redis_lock("private_bluesky_sync:#{owner.id}:#{did}", raise_on_failure: false) do
-      source = PrivateBlueskySource.find_or_create_by!(account: owner, did: did)
+      source = PrivateBlueskyFeed.sources(owner).find_by(did: did)
+      next unless source
       PrivateBlueskySyncService.new.call(source, backfill: backfill)
       continue_backfill = !source.backfill_complete? && source.backfill_cursor.present?
     end

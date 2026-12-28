@@ -1,12 +1,18 @@
 import { List as ImmutableList } from 'immutable';
 import { privateBlueskySources } from 'mastodon/initial_state';
 
-const defaultSources = ImmutableList(privateBlueskySources.map(source => source.did));
+/** @param {import('mastodon/store').RootState} state
+ *  @returns {typeof privateBlueskySources}
+ */
+export const selectPrivateBlueskySources = state => state.getIn(['status_lists', 'privateBluesky', 'sources'], privateBlueskySources);
+
+/** @param {import('mastodon/store').RootState} state */
+export const selectPrivateBlueskyEnabled = state => state.getIn(['settings', 'privateBlueskyEnabled'], privateBlueskySources.length > 0) === true;
 
 /** @param {import('mastodon/store').RootState} state
  *  @returns {import('immutable').List<string>}
  */
-export const selectedPrivateBlueskySources = state => state.getIn(['settings', 'privateBlueskySources'], defaultSources);
+export const selectedPrivateBlueskySources = state => ImmutableList(selectPrivateBlueskySources(state).map(source => source.did));
 
 export const privateBlueskyPostId = id => typeof id === 'string' && /^private-bluesky-\d+$/.test(id);
 

@@ -11,7 +11,7 @@ RSpec.describe 'Private Bluesky reader' do
   end
 
   around do |example|
-    ClimateControl.modify PRIVATE_BLUESKY_OWNER: owner.account.username, PRIVATE_BLUESKY_DIDS: did do
+    ClimateControl.modify PRIVATE_BLUESKY_OWNER: owner.account.username do
       example.run
     end
   end
@@ -31,8 +31,52 @@ RSpec.describe 'Private Bluesky reader' do
     expect(response.body).not_to include(external_post.text)
   end
 
+  it 'does not allow another account to register a source' do
+    sign_in Fabricate(:user)
+    post '/api/web/private_bluesky/sources', params: { handle: 'example.bsky.social' }
+
+    expect(response).to have_http_status(404)
+  end
+
   context 'as the owner' do
     before { sign_in owner }
+
+    it 'registers an account from a Bluesky handle and reactivates it after removal' do
+      handle = 'example.bsky.social'
+      stub_request(:get, 'https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile')
+        .with(query: { actor: handle })
+        .to_return(status: 200, body: { did: did, handle: handle, displayName: 'Example' }.to_json)
+
+      external_post.update!(favourited_at: Time.current)
+      delete "/api/web/private_bluesky/sources/#{source.id}"
+      expect(response).to have_http_status(200)
+      expect(source.reload.active?).to be(false)
+
+      get '/api/web/private_bluesky/posts'
+      expect(response.parsed_body[:statuses]).to be_empty
+
+      get '/api/web/private_bluesky/favourites'
+      expect(response.parsed_body.pluck(:id)).to include(external_post.virtual_id)
+
+      expect do
+        post '/api/web/private_bluesky/sources', params: { handle: "@#{handle}" }
+      end.not_to change(PrivateBlueskySource, :count)
+      expect(response).to have_http_status(200)
+      expect(source.reload.active?).to be(true)
+      expect(response.parsed_body.pluck(:handle)).to eq([handle])
+    end
+
+    it 'allows the Bluesky image CDN in the owner web interface' do
+      get '/deck/public'
+
+      expect(response.headers['Content-Security-Policy'].split(';').find { |part| part.strip.start_with?('img-src') }).to include('https://cdn.bsky.app')
+    end
+
+    it 'pauses synchronization while the feed is disabled' do
+      Web::Setting.create!(user: owner, data: { 'privateBlueskyEnabled' => false })
+
+      expect(PrivateBlueskyFeed.sync_enabled?(owner.account)).to be(false)
+    end
 
     it 'serves the private feed with a non-cacheable response' do
       get '/api/web/private_bluesky/posts'

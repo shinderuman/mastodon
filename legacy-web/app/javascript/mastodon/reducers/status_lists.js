@@ -34,7 +34,7 @@ import {
 import {
   PINNED_STATUSES_FETCH_SUCCESS,
 } from '../actions/pin_statuses';
-import { PRIVATE_BLUESKY_FETCH_REQUEST, PRIVATE_BLUESKY_FETCH_SUCCESS, PRIVATE_BLUESKY_FETCH_FAIL } from '../actions/private_bluesky';
+import { PRIVATE_BLUESKY_FETCH_REQUEST, PRIVATE_BLUESKY_FETCH_SUCCESS, PRIVATE_BLUESKY_FETCH_FAIL, PRIVATE_BLUESKY_SOURCES_UPDATE } from '../actions/private_bluesky';
 import {
   TRENDS_STATUSES_FETCH_REQUEST,
   TRENDS_STATUSES_FETCH_SUCCESS,
@@ -112,6 +112,8 @@ const removeOneFromList = (state, listType, status) => {
 /** @type {import('@reduxjs/toolkit').Reducer<typeof initialState>} */
 export default function statusLists(state = initialState, action) {
   switch(action.type) {
+  case PRIVATE_BLUESKY_SOURCES_UPDATE:
+    return state.setIn(['privateBluesky', 'sources'], action.sources);
   case PRIVATE_BLUESKY_FETCH_REQUEST:
     return state.setIn(['privateBluesky', 'isLoading'], true);
   case PRIVATE_BLUESKY_FETCH_FAIL:

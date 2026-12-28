@@ -24,7 +24,7 @@ interface InitialStateMeta {
   mascot: string | null;
   me?: string;
   private_bluesky_feed?: boolean;
-  private_bluesky_sources?: { did: string; handle: string }[];
+  private_bluesky_sources?: { id: string; did: string; handle: string }[];
   moved_to_account_id?: string;
   owner?: string;
   profile_directory: boolean;
