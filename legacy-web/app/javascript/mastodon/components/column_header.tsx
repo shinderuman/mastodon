@@ -99,6 +99,8 @@ export interface Props {
   onClick?: () => void;
   onMove?: (arg0: number) => void;
   onPin?: () => void;
+  onShuffle?: () => void;
+  shuffleDisabled?: boolean;
 }
 
 export const ColumnHeader: React.FC<Props> = ({
@@ -118,6 +120,8 @@ export const ColumnHeader: React.FC<Props> = ({
   onClick,
   onMove,
   onPin,
+  onShuffle,
+  shuffleDisabled,
 }) => {
   const intl = useIntl();
   const { signedIn } = useIdentity();
@@ -401,7 +405,11 @@ export const ColumnHeader: React.FC<Props> = ({
         )}
 
         <div className='column-header__buttons'>
-          <TimelineShuffleButton onScrollToTop={onClick} />
+          <TimelineShuffleButton
+            onScrollToTop={onClick}
+            onShuffle={onShuffle}
+            disabled={shuffleDisabled}
+          />
           {extraButton}
           {collapseButton}
         </div>

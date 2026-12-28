@@ -12,7 +12,7 @@ export const FAVOURITED_STATUSES_EXPAND_REQUEST = 'FAVOURITED_STATUSES_EXPAND_RE
 export const FAVOURITED_STATUSES_EXPAND_SUCCESS = 'FAVOURITED_STATUSES_EXPAND_SUCCESS';
 export const FAVOURITED_STATUSES_EXPAND_FAIL    = 'FAVOURITED_STATUSES_EXPAND_FAIL';
 
-export function fetchFavouritedStatuses() {
+export function fetchFavouritedStatuses(shuffle = false) {
   return (dispatch, getState) => {
     if (getState().getIn(['status_lists', 'favourites', 'isLoading'])) {
       return;
@@ -20,7 +20,7 @@ export function fetchFavouritedStatuses() {
 
     dispatch(fetchFavouritedStatusesRequest());
 
-    api().get('/api/v1/favourites', { params: { limit: FAVOURITED_STATUSES_PAGE_SIZE } }).then(response => {
+    api().get('/api/v1/favourites', { params: { limit: FAVOURITED_STATUSES_PAGE_SIZE, ...(shuffle && { shuffle: true }) } }).then(response => {
       const next = getLinks(response).refs.find(link => link.rel === 'next');
       dispatch(importFetchedStatuses(response.data));
       dispatch(fetchFavouritedStatusesSuccess(response.data, next ? next.uri : null));

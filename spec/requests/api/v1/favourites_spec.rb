@@ -61,6 +61,33 @@ RSpec.describe 'Favourites' do
       end
     end
 
+    context 'with shuffle enabled' do
+      let(:seed)        { '0123456789abcdef0123456789abcdef' }
+      let(:params)      { { shuffle: true, shuffle_seed: seed, limit: 2 } }
+      let!(:favourites) { Fabricate.times(3, :favourite, account: user.account) }
+
+      it 'paginates the complete shuffled set without including favourites added after the shuffle' do
+        Fabricate(:favourite)
+        ordered = favourites.sort_by { |favourite| [Digest::MD5.hexdigest("#{seed}:#{favourite.id}"), favourite.id] }
+        last = ordered.second
+        next_params = params.merge(
+          shuffle_snapshot: favourites.map(&:id).max,
+          shuffle_after: "#{Digest::MD5.hexdigest("#{seed}:#{last.id}")}:#{last.id}"
+        )
+
+        subject
+
+        expect(response.parsed_body.pluck(:id)).to eq(ordered.first(2).map { |favourite| favourite.status_id.to_s })
+        expect(response).to include_pagination_headers(next: api_v1_favourites_url(next_params))
+
+        Fabricate(:favourite, account: user.account)
+        get '/api/v1/favourites', headers: headers, params: next_params
+
+        expect(response.parsed_body.pluck(:id)).to eq([ordered.last.status_id.to_s])
+        expect(response.headers['Link']).to be_nil
+      end
+    end
+
     context 'without an authorization header' do
       let(:headers) { {} }
 

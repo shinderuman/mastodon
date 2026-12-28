@@ -66,6 +66,10 @@ const Favourites: React.FC<{ columnId: string; multiColumn: boolean }> = ({
     dispatch(expandFavouritedStatuses());
   }, [dispatch]);
 
+  const handleShuffle = useCallback(() => {
+    dispatch(fetchFavouritedStatuses(true));
+  }, [dispatch]);
+
   const pinned = !!columnId;
 
   const emptyMessage = (
@@ -88,6 +92,8 @@ const Favourites: React.FC<{ columnId: string; multiColumn: boolean }> = ({
         onPin={handlePin}
         onMove={handleMove}
         onClick={handleHeaderClick}
+        onShuffle={handleShuffle}
+        shuffleDisabled={isLoading || (!hasMore && statusIds.size < 2)}
         pinned={pinned}
         multiColumn={multiColumn}
       />

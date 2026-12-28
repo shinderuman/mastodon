@@ -21,13 +21,15 @@ const shuffleLabel = defineMessage({
 
 export const TimelineShuffleButton: React.FC<{
   onScrollToTop?: () => void;
-}> = ({ onScrollToTop }) => {
+  onShuffle?: () => void;
+  disabled?: boolean;
+}> = ({ onScrollToTop, onShuffle, disabled }) => {
   const intl = useIntl();
   const controller = useTimelineShuffle();
   const deck = useDeckColumn();
   const splitView = useDeckSplitView();
   const { multiColumn } = useColumnsContext();
-  const shuffle = controller?.shuffle;
+  const shuffle = onShuffle ?? controller?.shuffle;
 
   const handleShuffle = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -59,7 +61,7 @@ export const TimelineShuffleButton: React.FC<{
       className='column-header__button column-header__shuffle'
       aria-label={label}
       title={label}
-      disabled={!canShuffleTimeline(controller.timeline)}
+      disabled={disabled ?? !canShuffleTimeline(controller.timeline)}
       onClick={handleShuffle}
     >
       <Icon id='shuffle' icon={ShuffleIcon} noFill />
