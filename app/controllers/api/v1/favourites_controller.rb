@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class Api::V1::FavouritesController < Api::BaseController
-  MAX_STATUSES_LIMIT = 240
-
   before_action -> { doorkeeper_authorize! :read, :'read:favourites' }
   before_action :require_user!
   after_action :insert_pagination_headers
@@ -26,7 +24,7 @@ class Api::V1::FavouritesController < Api::BaseController
     return favourite_shuffle.results if shuffle_requested?
 
     @results ||= account_favourites.joins(:status).eager_load(:status).to_a_paginated_by_id(
-      limit_param(DEFAULT_STATUSES_LIMIT, MAX_STATUSES_LIMIT),
+      limit_param(DEFAULT_STATUSES_LIMIT),
       params_slice(:max_id, :since_id, :min_id)
     )
   end
@@ -57,7 +55,7 @@ class Api::V1::FavouritesController < Api::BaseController
   end
 
   def records_continue?
-    results.size == limit_param(DEFAULT_STATUSES_LIMIT, MAX_STATUSES_LIMIT)
+    results.size == limit_param(DEFAULT_STATUSES_LIMIT)
   end
 
   def shuffle_requested?
@@ -65,6 +63,6 @@ class Api::V1::FavouritesController < Api::BaseController
   end
 
   def favourite_shuffle
-    @favourite_shuffle ||= FavouriteShuffle.new(account_favourites, params, limit_param(DEFAULT_STATUSES_LIMIT, MAX_STATUSES_LIMIT))
+    @favourite_shuffle ||= FavouriteShuffle.new(account_favourites, params, limit_param(DEFAULT_STATUSES_LIMIT))
   end
 end

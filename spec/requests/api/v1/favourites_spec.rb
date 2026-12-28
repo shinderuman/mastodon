@@ -47,17 +47,20 @@ RSpec.describe 'Favourites' do
       end
     end
 
-    context 'with the expanded limit' do
+    context 'with a limit above the standard maximum' do
       let(:params)      { { limit: 240 } }
       let!(:favourites) { Fabricate.times(41, :favourite, account: user.account) }
 
-      it 'returns more than the standard maximum number of favourites' do
+      it 'limits the response to 40 favourites and includes pagination headers' do
         subject
 
         expect(response).to have_http_status(200)
-        expect(response.parsed_body).to match_array(expected_response)
+        expect(response.parsed_body).to match_array(expected_response.drop(1))
         expect(response)
-          .to include_pagination_headers(prev: api_v1_favourites_url(limit: params[:limit], min_id: favourites.last.id))
+          .to include_pagination_headers(
+            prev: api_v1_favourites_url(limit: params[:limit], min_id: favourites.last.id),
+            next: api_v1_favourites_url(limit: params[:limit], max_id: favourites.second.id)
+          )
       end
     end
 

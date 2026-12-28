@@ -2,7 +2,7 @@ import api, { getLinks } from '../api';
 
 import { importFetchedStatuses } from './importer';
 
-const FAVOURITED_STATUSES_PAGE_SIZE = 240;
+const FAVOURITED_STATUSES_PAGE_SIZE = 40;
 
 export const FAVOURITED_STATUSES_FETCH_REQUEST = 'FAVOURITED_STATUSES_FETCH_REQUEST';
 export const FAVOURITED_STATUSES_FETCH_SUCCESS = 'FAVOURITED_STATUSES_FETCH_SUCCESS';
