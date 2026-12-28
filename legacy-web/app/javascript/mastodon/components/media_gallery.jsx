@@ -19,6 +19,16 @@ import { formatTime } from 'mastodon/features/video';
 import { DeckPostDisplayContext } from '../features/ui/util/deck_post_display';
 import { autoPlayGif, displayMedia, useBlurhash } from '../initial_state';
 
+const retryUrl = (url, version) => {
+  if (!url || !version) return url;
+
+  const parsed = new URL(url, window.location.href);
+  if (parsed.origin !== window.location.origin) return url;
+
+  parsed.searchParams.set('media_retry', String(version));
+  return parsed.href;
+};
+
 class Item extends PureComponent {
 
   static propTypes = {
@@ -28,6 +38,9 @@ class Item extends PureComponent {
     index: PropTypes.number.isRequired,
     size: PropTypes.number.isRequired,
     onClick: PropTypes.func.isRequired,
+    onMediaLoad: PropTypes.func.isRequired,
+    onMediaError: PropTypes.func.isRequired,
+    retryVersion: PropTypes.number,
     displayWidth: PropTypes.number,
     visible: PropTypes.bool.isRequired,
     autoplay: PropTypes.bool,
@@ -83,15 +96,17 @@ class Item extends PureComponent {
   };
 
   handleImageLoad = () => {
-    this.setState({ loaded: true });
+    this.setState({ loaded: true, error: false });
+    this.props.onMediaLoad(this.props.attachment.get('id'));
   };
 
   handleImageError = () => {
-    this.setState({ error: true });
+    this.setState({ loaded: false, error: true });
+    this.props.onMediaError(this.props.attachment.get('id'));
   };
 
   render () {
-    const { attachment, lang, index, size, standalone, displayWidth, visible } = this.props;
+    const { attachment, lang, index, size, standalone, displayWidth, visible, retryVersion } = this.props;
 
     let badges = [], thumbnail;
 
@@ -125,10 +140,10 @@ class Item extends PureComponent {
         </div>
       );
     } else if (attachment.get('type') === 'image') {
-      const previewUrl   = attachment.get('preview_url');
+      const previewUrl   = retryUrl(attachment.get('preview_url'), retryVersion);
       const previewWidth = attachment.getIn(['meta', 'small', 'width']);
 
-      const originalUrl   = attachment.get('url');
+      const originalUrl   = retryUrl(attachment.get('url'), retryVersion);
       const originalWidth = attachment.getIn(['meta', 'original', 'width']);
 
       const hasSize = typeof originalWidth === 'number' && typeof previewWidth === 'number';
@@ -178,11 +193,12 @@ class Item extends PureComponent {
             aria-label={description}
             lang={lang}
             role='application'
-            src={attachment.get('url')}
+            src={retryUrl(attachment.get('url'), retryVersion)}
             onClick={this.handleClick}
             onMouseEnter={this.handleMouseEnter}
             onMouseLeave={this.handleMouseLeave}
             onLoadedData={this.handleImageLoad}
+            onError={this.handleImageError}
             autoPlay={autoPlay}
             playsInline
             loop
@@ -241,6 +257,8 @@ class MediaGallery extends PureComponent {
   state = {
     visible: this.props.visible !== undefined ? this.props.visible : (displayMedia !== 'hide_all' && !this.props.sensitive || displayMedia === 'show_all'),
     width: this.props.defaultWidth,
+    failedMediaIds: new Set(),
+    retryVersions: new Map(),
   };
 
   componentDidMount () {
@@ -252,7 +270,8 @@ class MediaGallery extends PureComponent {
   }
 
   componentDidUpdate (prevProps) {
-    if (!is(prevProps.media, this.props.media) && this.props.visible === undefined) {
+    const attachmentsChanged = !is(prevProps.media.map(media => media.get('id')), this.props.media.map(media => media.get('id')));
+    if ((attachmentsChanged || prevProps.sensitive !== this.props.sensitive) && this.props.visible === undefined) {
       this.setState({ visible: displayMedia !== 'hide_all' && !this.props.sensitive || displayMedia === 'show_all' });
     } else if (!is(prevProps.visible, this.props.visible) && this.props.visible !== undefined) {
       this.setState({ visible: this.props.visible });
@@ -277,6 +296,31 @@ class MediaGallery extends PureComponent {
 
   handleClick = (index) => {
     this.props.onOpenMedia(this.props.media, index, this.props.lang);
+  };
+
+  handleMediaLoad = id => {
+    this.setState(({ failedMediaIds }) => {
+      if (!failedMediaIds.has(id)) return null;
+
+      const next = new Set(failedMediaIds);
+      next.delete(id);
+      return { failedMediaIds: next };
+    });
+  };
+
+  handleMediaError = id => {
+    this.setState(({ failedMediaIds }) => failedMediaIds.has(id) ? null : {
+      failedMediaIds: new Set([...failedMediaIds, id]),
+    });
+  };
+
+  handleMediaRetry = ids => {
+    const version = Date.now();
+    this.setState(({ retryVersions }) => {
+      const next = new Map(retryVersions);
+      ids.forEach(id => next.set(id, version));
+      return { retryVersions: next };
+    });
   };
 
   handleRef = c => {
@@ -320,13 +364,19 @@ class MediaGallery extends PureComponent {
 
     const size     = media.size;
     const uncached = media.every(attachment => attachment.get('type') === 'unknown');
-    const retryIds = media.filter(attachment => attachment.get('type') === 'unknown' && attachment.get('remote_url')).map(attachment => attachment.get('id')).toArray();
-    const retryAction = statusId && retryIds.length > 0 ? <MediaRetryButton statusId={statusId} mediaIds={retryIds} /> : null;
+    const retryIds = media.filter(attachment => attachment.get('remote_url') && (attachment.get('type') === 'unknown' || this.state.failedMediaIds.has(attachment.get('id')))).map(attachment => attachment.get('id')).toArray();
+    const retryAction = statusId && retryIds.length > 0 ? <MediaRetryButton statusId={statusId} mediaIds={retryIds} onRetry={this.handleMediaRetry} /> : null;
+
+    const renderItem = (attachment, index, standalone = false) => {
+      const id = attachment.get('id');
+      const retryVersion = this.state.retryVersions.get(id);
+      return <Item key={`${id}:${retryVersion ?? 0}`} standalone={standalone} autoplay={autoplay} onClick={this.handleClick} onMediaLoad={this.handleMediaLoad} onMediaError={this.handleMediaError} retryVersion={retryVersion} attachment={attachment} index={index} lang={lang} size={size} displayWidth={width} visible={visible || uncached} hideBadges={hideBadges} />;
+    };
 
     if (fullSize) {
-      children = <Item standalone autoplay={autoplay} onClick={this.handleClick} attachment={media.get(0)} lang={lang} displayWidth={width} visible={visible} hideBadges={hideBadges} />;
+      children = renderItem(media.get(0), 0, true);
     } else {
-      children = media.map((attachment, i) => <Item key={attachment.get('id')} autoplay={autoplay} onClick={this.handleClick} attachment={attachment} index={i} lang={lang} size={size} displayWidth={width} visible={visible || uncached} hideBadges={hideBadges} />);
+      children = media.map((attachment, index) => renderItem(attachment, index));
     }
 
     return (

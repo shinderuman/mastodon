@@ -8,7 +8,8 @@ import { useAppDispatch } from 'mastodon/store';
 export const MediaRetryButton: React.FC<{
   statusId: string;
   mediaIds: string[];
-}> = ({ statusId, mediaIds }) => {
+  onRetry: (mediaIds: string[]) => void;
+}> = ({ statusId, mediaIds, onRetry }) => {
   const dispatch = useAppDispatch();
   const [state, setState] = useState<'idle' | 'retrying' | 'failed'>('idle');
 
@@ -18,14 +19,15 @@ export const MediaRetryButton: React.FC<{
       event.stopPropagation();
       setState('retrying');
       void dispatch(retryStatusMedia({ statusId, mediaIds }))
-        .then((success) => {
-          setState(success ? 'idle' : 'failed');
+        .then((retriedIds) => {
+          onRetry(retriedIds);
+          setState(retriedIds.length === mediaIds.length ? 'idle' : 'failed');
         })
         .catch(() => {
           setState('failed');
         });
     },
-    [dispatch, mediaIds, statusId],
+    [dispatch, mediaIds, onRetry, statusId],
   );
 
   return (

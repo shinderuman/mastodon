@@ -56,7 +56,7 @@ export const retryStatusMedia = createAppThunk(
     // The existing media proxy downloads uncached attachments before sending
     // its redirect. Avoid following that redirect and downloading the image
     // into JavaScript; the gallery will request the newly cached preview.
-    await Promise.allSettled(
+    const downloads = await Promise.allSettled(
       mediaIds.map((id) =>
         fetch(`/media_proxy/${encodeURIComponent(id)}/small`, {
           cache: 'no-store',
@@ -74,9 +74,27 @@ export const retryStatusMedia = createAppThunk(
     );
     dispatch(importFetchedStatuses([data]));
 
-    return !data.media_attachments.some(
-      (attachment) =>
-        mediaIds.includes(attachment.id) && attachment.type === 'unknown',
-    );
+    return mediaIds.filter((id, index) => {
+      const download = downloads[index];
+      const attachment = data.media_attachments.find((media) => media.id === id);
+      if (
+        download?.status !== 'fulfilled' ||
+        !attachment?.url ||
+        attachment.type === 'unknown'
+      ) {
+        return false;
+      }
+
+      // An expired attachment keeps its original type even after a failed
+      // fetch. A redirect to the proxy in the refreshed status means the
+      // attachment is still uncached.
+      return (
+        download.value.ok ||
+        (download.value.type === 'opaqueredirect' &&
+          !new URL(attachment.url, window.location.href).pathname.startsWith(
+            '/media_proxy/',
+          ))
+      );
+    });
   },
 );
