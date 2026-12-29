@@ -17,6 +17,7 @@ import { DeckColumnSettings } from 'mastodon/features/ui/components/deck_column_
 import { DeckRuleSettings } from 'mastodon/features/ui/components/deck_rule_settings';
 import { PrivateBlueskySettings } from 'mastodon/features/ui/components/private_bluesky_settings';
 import { TagDiscoverySettings } from 'mastodon/features/ui/components/tag_discovery_settings';
+import { TagVisibilitySettings } from 'mastodon/features/ui/components/tag_visibility_settings';
 import { ButtonInTabsBar } from 'mastodon/features/ui/util/columns_context';
 import {
   useColumnIndexContext,
@@ -349,6 +350,9 @@ export const ColumnHeader: React.FC<Props> = ({
           className='column-header__collapsible__extra deck-settings-extension'
           hidden={activeSettingsTab !== 'display'}
         >
+          {showDiscoverySettings && activeSettingsTab === 'display' && (
+            <TagVisibilitySettings columnUuid={deck.uuid} />
+          )}
           <DeckRuleSettings uuid={deck.uuid} splitCount={deck.count} />
         </div>
       )}
