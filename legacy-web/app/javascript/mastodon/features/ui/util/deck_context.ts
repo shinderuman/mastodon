@@ -54,6 +54,7 @@ export const DeckColumnContext = createContext<DeckColumnContextValue | null>(
 );
 export const DeckSplitViewContext = createContext<number | null>(null);
 export const ColumnIndexContext = createContext(1);
+export const DeckRouteContext = createContext(false);
 
 export const useDeckColumn = () => useContext(DeckColumnContext);
 export const useDeckSplitView = () => useContext(DeckSplitViewContext);

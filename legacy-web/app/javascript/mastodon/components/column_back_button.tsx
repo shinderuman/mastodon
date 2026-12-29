@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useContext, useState } from 'react';
 
 import { FormattedMessage, useIntl } from 'react-intl';
 
@@ -6,16 +6,19 @@ import ArrowBackIcon from '@/material-icons/400-24px/arrow_back.svg?react';
 import UnfoldLessIcon from '@/material-icons/400-24px/unfold_less.svg?react';
 import UnfoldMoreIcon from '@/material-icons/400-24px/unfold_more.svg?react';
 import { Icon } from 'mastodon/components/icon';
+import { DeckScrollSetting } from 'mastodon/features/ui/components/deck_scroll_setting';
 import { getColumnSkipLinkId } from 'mastodon/features/ui/components/skip_links';
 import { ButtonInTabsBar } from 'mastodon/features/ui/util/columns_context';
 import { useIdentity } from 'mastodon/identity_context';
 
 import {
+  DeckRouteContext,
   useColumnIndexContext,
   useDeckColumn,
 } from '../features/ui/util/deck_context';
 import { useTimelineShuffle } from '../features/ui/util/timeline_shuffle_context';
 
+import { ColumnMoveButtons } from './column_move_buttons';
 import { useAppHistory } from './router';
 import {
   TimelineShuffleButton,
@@ -45,6 +48,7 @@ export const ColumnBackButton: React.FC<{ onClick?: OnClickCallback }> = ({
   const columnIndex = useColumnIndexContext();
   const shuffle = useTimelineShuffle();
   const deck = useDeckColumn();
+  const isRoute = useContext(DeckRouteContext);
   const history = useAppHistory();
   const { signedIn } = useIdentity();
   const intl = useIntl();
@@ -79,7 +83,7 @@ export const ColumnBackButton: React.FC<{ onClick?: OnClickCallback }> = ({
 
   return (
     <ButtonInTabsBar>
-      {signedIn && shuffle?.views ? (
+      {signedIn && (shuffle?.views || isRoute) ? (
         <>
           <div className='column-header column-back-button-row'>
             {component}
@@ -102,7 +106,17 @@ export const ColumnBackButton: React.FC<{ onClick?: OnClickCallback }> = ({
           </div>
           {settingsOpen && (
             <div className='column-header__collapsible deck-settings-extension'>
-              <TimelineShuffleButtonSetting settingsKey={settingsKey} />
+              {isRoute && deck && shuffle?.views ? (
+                <DeckScrollSetting uuid={deck.uuid} />
+              ) : null}
+              {shuffle?.views ? (
+                <TimelineShuffleButtonSetting settingsKey={settingsKey} />
+              ) : null}
+              {isRoute && (
+                <div className='column-header__advanced-buttons'>
+                  <ColumnMoveButtons />
+                </div>
+              )}
             </div>
           )}
         </>

@@ -15,10 +15,11 @@ import { PinnedShowAllButton } from '@/mastodon/features/account_timeline/compon
 import { useDeckColumn, useDeckSplitView, useDeckRules } from 'mastodon/features/ui/util/deck_context';
 import { partitionTimelineEntries } from 'mastodon/features/ui/util/deck_layout';
 import { evaluateDeckRules } from 'mastodon/features/ui/util/deck_rules';
-import { reconcileTimelineShuffle, shuffledTimelineEntries } from 'mastodon/features/ui/util/timeline_shuffle';
+import { readStableSplitAssignments, reconcileTimelineShuffle, shuffledTimelineEntries } from 'mastodon/features/ui/util/timeline_shuffle';
 import { useTimelineShuffle } from 'mastodon/features/ui/util/timeline_shuffle_context';
 import { privateBlueskyPostId } from 'mastodon/features/ui/util/private_bluesky';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
+import { me } from 'mastodon/initial_state';
 
 import { StatusQuoteManager } from '../components/status_quoted';
 
@@ -166,19 +167,23 @@ export default function DeckStatusList(props) {
   const registerShuffleView = shuffle?.register;
   const updateShuffle = shuffle?.update;
   const shuffleCount = splitIndex == null ? 1 : (deck?.count ?? 1);
+  const stableSplitKey = splitIndex == null ? undefined : `${me}:${deck?.uuid}:${timelineId ?? ''}:${shuffleCount}`;
+  const restoredAssignments = useMemo(() => stableSplitKey ? readStableSplitAssignments(stableSplitKey) : undefined, [stableSplitKey]);
   const shuffleInput = useMemo(() => ({
     key: `${timelineId ?? ''}:${props.scrollKey}`,
     count: shuffleCount,
     items: props.statusIds.toArray(),
     classify: classifyTimelineItem,
-  }), [props.scrollKey, props.statusIds, shuffleCount, timelineId]);
+    stableSplitKey,
+    restoredAssignments,
+  }), [props.scrollKey, props.statusIds, restoredAssignments, shuffleCount, stableSplitKey, timelineId]);
   useLayoutEffect(() => registerShuffleView?.(), [registerShuffleView]);
   useLayoutEffect(() => { updateShuffle?.(shuffleInput); }, [shuffleInput, updateShuffle]);
   const shuffleState = shuffle?.timeline;
   const shuffledEntries = useMemo(() => {
-    if (!shuffleState?.lanes) return undefined;
-    return shuffledTimelineEntries(reconcileTimelineShuffle(shuffleState, shuffleInput), splitIndex ?? 0);
-  }, [shuffleInput, shuffleState, splitIndex]);
+    if (!shuffleState?.lanes && !stableSplitKey) return undefined;
+    return shuffledTimelineEntries(reconcileTimelineShuffle(shuffleState ?? null, shuffleInput), splitIndex ?? 0);
+  }, [shuffleInput, shuffleState, splitIndex, stableSplitKey]);
   const rules = useDeckRules(deck?.uuid, splitIndex == null ? 'source' : `split:${splitIndex}`);
   const statuses = useAppSelector(state => rules.length ? state.statuses : null);
   const accounts = useAppSelector(state => rules.length ? state.accounts : null);

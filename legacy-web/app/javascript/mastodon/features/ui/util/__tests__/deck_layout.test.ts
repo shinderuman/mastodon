@@ -6,6 +6,7 @@ import {
   deckSwapTargets,
   defaultSplit,
   moveDeckColumn,
+  moveDeckRoute,
   normalizeDeckLayout,
   partitionTimelineEntries,
 } from '../deck_layout';
@@ -228,6 +229,67 @@ describe('deck layout', () => {
       kind: 'group',
       group,
     });
+  });
+
+  it('moves the route past an entire split or stacked group and remembers its position', () => {
+    const selected = columns.slice(0, 6);
+    const group = { top: 'food', bottom: 'birds', topPercent: 50 };
+    const initial = normalizeDeckLayout(selected, {
+      groups: [group],
+      splits: {
+        ai: {
+          ...defaultSplit('ai'),
+          after: 'home',
+          count: 3,
+          showSource: false,
+        },
+      },
+    });
+    const targets = (layout: typeof initial) =>
+      deckSwapTargets(selected, layout).map(({ key }) => key);
+    const left = moveDeckRoute(selected, initial, -1);
+    expect(targets(left)).toEqual([
+      'column:compose',
+      'column:home',
+      'split:ai',
+      'column:notifications',
+      'route',
+      'group:food',
+    ]);
+    const pastGroup = moveDeckRoute(selected, left, -1);
+    const pastSplit = moveDeckRoute(selected, pastGroup, -1);
+    expect(targets(normalizeDeckLayout(selected, pastSplit))).toEqual([
+      'column:compose',
+      'column:home',
+      'route',
+      'split:ai',
+      'column:notifications',
+      'group:food',
+    ]);
+    expect(moveDeckRoute(selected, initial, 1)).toBe(initial);
+    expect(moveDeckRoute(selected, pastSplit, 1)).toEqual(pastGroup);
+  });
+
+  it('moves a route while its temporary swap remains active', () => {
+    const initial = normalizeDeckLayout(columns, {
+      swap: { first: 'column:home', second: 'route', active: true },
+    });
+    const moved = moveDeckRoute(columns, initial, 1);
+    expect(moved.swap?.active).toBe(true);
+    expect(
+      buildDeckLayout(columns, normalizeDeckLayout(columns, moved)).slice(0, 4),
+    ).toEqual([
+      { kind: 'column', uuid: 'compose' },
+      { kind: 'column', uuid: 'notifications' },
+      { kind: 'route' },
+      { kind: 'column', uuid: 'ai' },
+    ]);
+    expect(
+      buildDeckLayout(columns, {
+        ...moved,
+        swap: { first: 'column:home', second: 'route', active: false },
+      }).at(-1),
+    ).toEqual({ kind: 'route' });
   });
 
   it('distributes posts by position, preserves gap cursors and shows other markers once', () => {

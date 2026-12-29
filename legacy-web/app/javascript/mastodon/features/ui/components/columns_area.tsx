@@ -34,6 +34,7 @@ import {
   ColumnIndexContext,
   DeckBlurContext,
   DeckColumnContext,
+  DeckRouteContext,
   selectDeckColumns,
   selectDeckLayout,
 } from '../util/deck_context';
@@ -165,14 +166,19 @@ export const ColumnsArea = forwardRef<
   const timelinePath = pathname.replace(/^\/deck(?=\/)/, '');
   const routeContext = useMemo(() => {
     if (
-      !/^\/(?:home|timelines\/home|public(?:\/local|\/remote)?|tags\/[^/]+|(?:timelines\/)?lists\/\d+|favourites|bookmarks)$/.test(
+      !/^\/(?:home|timelines\/home|public(?:\/local|\/remote)?|tags\/[^/]+|(?:timelines\/)?lists\/\d+|favourites|bookmarks|notifications|conversations|timelines\/direct|links\/[^/]+|@[^/]+(?:\/with_replies|\/tagged(?:\/[^/]+)?)?|accounts\/\d+(?:\/with_replies)?)$/.test(
         timelinePath,
       )
     )
       return null;
     return {
       uuid: `route:${timelinePath}`,
-      columnType: 'ROUTE',
+      columnType:
+        timelinePath === '/notifications'
+          ? 'NOTIFICATIONS'
+          : ['/conversations', '/timelines/direct'].includes(timelinePath)
+            ? 'DIRECT'
+            : 'ROUTE',
       showSource: true,
       count: 0,
       targets: [],
@@ -351,11 +357,13 @@ export const ColumnsArea = forwardRef<
                   key='route'
                   value={columnIndices.get('route') ?? 1}
                 >
-                  <DeckColumnContext.Provider value={routeContext}>
-                    {Children.map(children, (child) =>
-                      cloneElement(child, { multiColumn: true }),
-                    )}
-                  </DeckColumnContext.Provider>
+                  <DeckRouteContext.Provider value>
+                    <DeckColumnContext.Provider value={routeContext}>
+                      {Children.map(children, (child) =>
+                        cloneElement(child, { multiColumn: true }),
+                      )}
+                    </DeckColumnContext.Provider>
+                  </DeckRouteContext.Provider>
                 </ColumnIndexContext.Provider>
               );
           }

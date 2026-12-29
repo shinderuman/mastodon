@@ -198,8 +198,7 @@ class HashtagTimeline extends PureComponent {
   };
 
   handleLoadMore = maxId => {
-    const { dispatch, params, local, includePrivateBluesky } = this.props;
-    const { id, tags }  = params;
+    const { dispatch, timelineId, includePrivateBluesky } = this.props;
 
     if (!includePrivateBluesky) {
       this.expandTag(maxId);

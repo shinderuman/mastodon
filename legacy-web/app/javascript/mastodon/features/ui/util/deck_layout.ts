@@ -24,16 +24,20 @@ export type DeckSwapTarget =
   | `group:${string}`
   | 'route';
 
+type DeckRoutePosition = Exclude<DeckSwapTarget, 'route'> | 'start';
+
 export interface DeckColumnSwap {
   first: DeckSwapTarget;
   second: DeckSwapTarget;
   active: boolean;
+  routeAfter?: DeckRoutePosition;
 }
 
 export interface DeckLayout {
   groups: DeckColumnGroup[];
   splits: Record<string, DeckColumnSplit>;
   swap?: DeckColumnSwap;
+  routeAfter?: DeckRoutePosition;
 }
 
 export type DeckSlot =
@@ -117,6 +121,16 @@ export function normalizeDeckLayout(
   }
 
   const normalized: DeckLayout = { groups, splits };
+  const routeAfter = layout?.routeAfter;
+  if (
+    routeAfter &&
+    (routeAfter === 'start' ||
+      deckSwapTargets(columns, normalized).some(
+        ({ key }) => key === routeAfter,
+      ))
+  ) {
+    normalized.routeAfter = routeAfter;
+  }
   if (layout?.swap) {
     const { first, second, active } = layout.swap;
     const targets = new Set(
@@ -124,6 +138,14 @@ export function normalizeDeckLayout(
     );
     if (first !== second && targets.has(first) && targets.has(second)) {
       normalized.swap = { first, second, active };
+      const swappedRouteAfter = layout.swap.routeAfter;
+      if (
+        (first === 'route' || second === 'route') &&
+        swappedRouteAfter &&
+        (swappedRouteAfter === 'start' || targets.has(swappedRouteAfter))
+      ) {
+        normalized.swap.routeAfter = swappedRouteAfter;
+      }
     }
   }
   return normalized;
@@ -177,7 +199,8 @@ function buildBaseDeckLayout(
     }
   }
 
-  return [...slots, { kind: 'route' }, ...deferred];
+  const defaultSlots: DeckSlot[] = [...slots, { kind: 'route' }, ...deferred];
+  return placeDeckRoute(defaultSlots, layout.routeAfter);
 }
 
 // Each contiguous run of split slots is a single swappable placement. Hidden
@@ -214,6 +237,20 @@ function swapTargetKey(slot: DeckSlot): DeckSwapTarget | undefined {
   }
 }
 
+function placeDeckRoute(
+  slots: DeckSlot[],
+  after?: DeckRoutePosition,
+): DeckSlot[] {
+  if (!after) return slots;
+  const blocks = deckBlocks(slots.filter((slot) => slot.kind !== 'route'));
+  const anchor = blocks.findIndex(
+    (block) => block[0] && swapTargetKey(block[0]) === after,
+  );
+  if (after !== 'start' && anchor < 0) return slots;
+  blocks.splice(anchor + 1, 0, [{ kind: 'route' }]);
+  return blocks.flat();
+}
+
 export function deckSwapTargets(
   columns: DeckColumnDefinition[],
   layout: DeckLayout,
@@ -247,7 +284,39 @@ export function buildDeckLayout(
 
   blocks[firstIndex] = secondBlock;
   blocks[secondIndex] = firstBlock;
-  return blocks.flat();
+  return placeDeckRoute(blocks.flat(), layout.swap.routeAfter);
+}
+
+// A route moves over visible blocks, not individual split lanes or hidden sources.
+export function moveDeckRoute(
+  columns: DeckColumnDefinition[],
+  layout: DeckLayout,
+  direction: -1 | 1,
+): DeckLayout {
+  const targets = deckBlocks(buildDeckLayout(columns, layout))
+    .flatMap((block) => (block[0] ? [swapTargetKey(block[0])] : []))
+    .filter((key): key is DeckSwapTarget => !!key);
+  const index = targets.indexOf('route');
+  const next = index + direction;
+  if (index < 0 || next < 0 || next >= targets.length) return layout;
+
+  const swap = layout.swap;
+  if (swap?.active && (swap.first === 'route' || swap.second === 'route')) {
+    const anchor = targets.filter(
+      (key): key is Exclude<DeckSwapTarget, 'route'> => key !== 'route',
+    )[next - 1];
+    return { ...layout, swap: { ...swap, routeAfter: anchor ?? 'start' } };
+  }
+
+  // A swap of two other blocks preserves the route's horizontal index.
+  const baseTargets = deckSwapTargets(columns, layout).filter(
+    ({ key }) => key !== 'route',
+  );
+  const anchor = baseTargets[next - 1]?.key;
+  return {
+    ...layout,
+    routeAfter: anchor && anchor !== 'route' ? anchor : 'start',
+  };
 }
 
 export const splitSlotKey = (uuid: string, index: number) =>

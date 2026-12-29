@@ -1,5 +1,5 @@
 import PropTypes from 'prop-types';
-import { Children, cloneElement, PureComponent } from 'react';
+import { Children, cloneElement, forwardRef, PureComponent } from 'react';
 
 import { useLocation } from 'react-router-dom';
 
@@ -10,6 +10,9 @@ import { supportsPassiveEvents } from 'detect-passive-events';
 import { throttle } from 'lodash';
 
 import { ScrollContainer } from 'mastodon/containers/scroll_container';
+import { useIdentity } from 'mastodon/identity_context';
+import { useDeckColumn, useDeckSplitView } from '../../features/ui/util/deck_context';
+import { captureDeckScrollPosition, deckScrollTop, readDeckScrollPosition, saveDeckScrollPosition, deckScrollScope, useDeckFollowNewPosts } from '../../features/ui/util/deck_scroll';
 
 import IntersectionObserverArticleContainer from '../../containers/intersection_observer_article_container';
 import { attachFullscreenListener, detachFullscreenListener, isFullscreen } from '../../features/ui/util/fullscreen';
@@ -87,10 +90,13 @@ class ScrollableList extends PureComponent {
     preventScroll: PropTypes.bool,
     footer: PropTypes.node,
     className: PropTypes.string,
+    deckScrollKey: PropTypes.string,
+    followNewPosts: PropTypes.bool,
   };
 
   static defaultProps = {
     trackScroll: true,
+    followNewPosts: true,
   };
 
   state = {
@@ -102,6 +108,11 @@ class ScrollableList extends PureComponent {
 
   handleScroll = throttle(() => {
     if (this.node) {
+      if (this.restorePosition) {
+        this.props.onScroll?.();
+        return;
+      }
+      this.savePosition();
       const scrollTop = this.getScrollTop();
       const scrollHeight = this.getScrollHeight();
       const clientHeight = this.getClientHeight();
@@ -111,7 +122,7 @@ class ScrollableList extends PureComponent {
         this.props.onLoadMore();
       }
 
-      if (scrollTop < 100 && this.props.onScrollToTop) {
+      if (this.props.followNewPosts && scrollTop < 100 && this.props.onScrollToTop) {
         this.props.onScrollToTop();
       } else if (this.props.onScroll) {
         this.props.onScroll();
@@ -163,7 +174,7 @@ class ScrollableList extends PureComponent {
     this.clearMouseIdleTimer();
     this.mouseIdleTimer = setTimeout(this.handleMouseIdle, MOUSE_IDLE_DELAY);
 
-    if (!this.mouseMovedRecently && this.getScrollTop() === 0) {
+    if (this.props.followNewPosts && !this.mouseMovedRecently && this.getScrollTop() === 0) {
       // Only set if we just started moving and are scrolled to the top.
       this.scrollToTopOnMouseIdle = true;
     }
@@ -179,7 +190,7 @@ class ScrollableList extends PureComponent {
   });
 
   handleMouseIdle = () => {
-    if (this.scrollToTopOnMouseIdle && !this.props.preventScroll) {
+    if (this.props.followNewPosts && this.scrollToTopOnMouseIdle && !this.props.preventScroll && !this.restorePosition) {
       this.setScrollTop(0);
     }
 
@@ -193,12 +204,69 @@ class ScrollableList extends PureComponent {
 
     attachFullscreenListener(this.onFullScreenChange);
 
+    if (this.props.deckScrollKey) {
+      this.restorePosition = readDeckScrollPosition(this.props.deckScrollKey);
+      window.addEventListener('pagehide', this.savePosition);
+      this.node.addEventListener('wheel', this.cancelRestore, listenerOptions);
+      this.node.addEventListener('pointerdown', this.cancelRestore, listenerOptions);
+      this.node.addEventListener('keydown', this.cancelRestore);
+      this.restoreDeckPosition();
+    }
+
     // Handle initial scroll position
     this.handleScroll();
   }
 
+  savePosition = () => {
+    if (!this.props.deckScrollKey || !this.node || this.restorePosition || this.props.showLoading || !Children.count(this.props.children)) return;
+    saveDeckScrollPosition(this.props.deckScrollKey, captureDeckScrollPosition(this.node, this.props.followNewPosts));
+  };
+
+  cancelRestore = () => {
+    if (!this.restorePosition) return;
+    this.restorePosition = null;
+    this.handleScroll();
+  };
+
+  restoreDeckPosition = () => {
+    const position = this.restorePosition;
+    if (!position || !this.node) return;
+    if (this.props.isLoading || this.props.showLoading) {
+      if (this.restoreRequest !== undefined) this.restoreWasLoading = true;
+      return;
+    }
+
+    // Some lists issue their initial request after the child mounts.
+    if (!Children.count(this.props.children) && !this.props.hasMore && position.anchors.length) return;
+    const top = deckScrollTop(this.node, position);
+    const maxTop = Math.max(0, this.getScrollHeight() - this.getClientHeight());
+    if (top !== null && top <= maxTop) {
+      this.restorePosition = null;
+      this.setScrollTop(top);
+      this.handleScroll();
+      return;
+    }
+
+    // Older pages are fetched until the saved article is available. If a
+    // request cannot advance the list, stop rather than retrying endlessly.
+    const signature = JSON.stringify(Children.map(this.props.children, child => child.key));
+    if (this.props.hasMore && this.props.onLoadMore) {
+      if (signature !== this.restoreRequest) {
+        this.restoreRequest = signature;
+        this.restoreWasLoading = false;
+        this.props.onLoadMore();
+        return;
+      }
+      if (!this.restoreWasLoading) return;
+    }
+
+    this.restorePosition = null;
+    this.setScrollTop(Math.min(top ?? position.top, maxTop));
+    this.handleScroll();
+  };
+
   getScrollPosition = () => {
-    if (this.node && (this.getScrollTop() > 0 || this.mouseMovedRecently)) {
+    if (this.node && (this.getScrollTop() > 0 || this.mouseMovedRecently || !this.props.followNewPosts)) {
       return { height: this.getScrollHeight(), top: this.getScrollTop() };
     } else {
       return null;
@@ -229,7 +297,13 @@ class ScrollableList extends PureComponent {
       this.getFirstChildKey(prevProps) !== this.getFirstChildKey(this.props);
     const pendingChanged = (prevProps.numPending > 0) !== (this.props.numPending > 0);
 
-    if (pendingChanged || someItemInserted && (this.getScrollTop() > 0 || this.mouseMovedRecently || this.props.preventScroll)) {
+    const keepPosition = !this.props.followNewPosts || this.getScrollTop() > 0 || this.mouseMovedRecently || this.props.preventScroll;
+    if (this.props.deckScrollKey && !this.restorePosition && this.node && keepPosition &&
+        (prevProps.children !== this.props.children || pendingChanged)) {
+      const position = captureDeckScrollPosition(this.node, false);
+      if (position.anchors.length) return position;
+    }
+    if (pendingChanged || someItemInserted && keepPosition) {
       return this.getScrollHeight() - this.getScrollTop();
     } else {
       return null;
@@ -239,9 +313,15 @@ class ScrollableList extends PureComponent {
   componentDidUpdate (prevProps, prevState, snapshot) {
     // Reset the scroll position when a new child comes in in order not to
     // jerk the scrollbar around if you're already scrolled down the page.
-    if (snapshot !== null) {
-      this.setScrollTop(this.getScrollHeight() - snapshot);
+    if (this.restorePosition) {
+      this.restoreDeckPosition();
+    } else if (snapshot !== null) {
+      this.setScrollTop(typeof snapshot === 'number'
+        ? this.getScrollHeight() - snapshot
+        : deckScrollTop(this.node, snapshot) ?? snapshot.top);
     }
+    if (prevProps.followNewPosts !== this.props.followNewPosts) this.handleScroll();
+    this.savePosition();
   }
 
   cacheMediaWidth = (width) => {
@@ -251,6 +331,14 @@ class ScrollableList extends PureComponent {
   };
 
   componentWillUnmount () {
+    this.savePosition();
+    window.removeEventListener('pagehide', this.savePosition);
+    this.node?.removeEventListener('wheel', this.cancelRestore);
+    this.node?.removeEventListener('pointerdown', this.cancelRestore);
+    this.node?.removeEventListener('keydown', this.cancelRestore);
+    this.handleScroll.cancel();
+    this.handleWheel.cancel();
+    this.handleMouseMove.cancel();
     this.clearMouseIdleTimer();
     this.detachScrollListener();
     this.detachIntersectionObserver();
@@ -398,7 +486,7 @@ class ScrollableList extends PureComponent {
       );
     }
 
-    if (trackScroll) {
+    if (trackScroll && !this.props.deckScrollKey) {
       return (
         <ScrollContainer scrollKey={scrollKey} childRef={this.setRef}>
           {scrollableArea}
@@ -411,4 +499,19 @@ class ScrollableList extends PureComponent {
 
 }
 
-export default connect(mapStateToProps, null, null, { forwardRef: true })(ScrollableList);
+const ConnectedScrollableList = connect(mapStateToProps, null, null, { forwardRef: true })(ScrollableList);
+
+const DeckScrollableList = forwardRef(
+  /** @param {React.ComponentProps<typeof ConnectedScrollableList>} props */
+  (props, ref) => {
+    const deck = useDeckColumn();
+    const { accountId } = useIdentity();
+    const scope = deckScrollScope(useDeckSplitView());
+    const followNewPosts = useDeckFollowNewPosts();
+    const key = accountId && deck && !props.bindToDocument ? `${accountId}:${deck.uuid}:${scope}:${props.scrollKey}` : undefined;
+    return <ConnectedScrollableList {...props} ref={ref} key={key} deckScrollKey={key} followNewPosts={key ? followNewPosts : true} />;
+  });
+DeckScrollableList.displayName = 'DeckScrollableList';
+DeckScrollableList.propTypes = ScrollableList.propTypes;
+
+export default DeckScrollableList;

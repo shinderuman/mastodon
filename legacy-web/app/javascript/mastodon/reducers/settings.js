@@ -144,6 +144,9 @@ const cleanDeckLayout = state => {
   if (state.has('deckShuffleButtons')) {
     state = state.update('deckShuffleButtons', buttons => buttons.filter((_, key) => key.startsWith('route:') || uuids.has(key)));
   }
+  if (state.has('deckFollowNewPosts')) {
+    state = state.update('deckFollowNewPosts', columns => columns.filter((_, key) => key.startsWith('route:') || uuids.has(key)));
+  }
   if (!state.has('deckLayout')) return state;
 
   return state.set('deckLayout', fromJS(normalizeDeckLayout(

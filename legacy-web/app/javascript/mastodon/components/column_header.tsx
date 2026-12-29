@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useContext, useState } from 'react';
 
 import { FormattedMessage, defineMessages, useIntl } from 'react-intl';
 
@@ -6,8 +6,6 @@ import classNames from 'classnames';
 
 import AddIcon from '@/material-icons/400-24px/add.svg?react';
 import ArrowBackIcon from '@/material-icons/400-24px/arrow_back.svg?react';
-import ChevronLeftIcon from '@/material-icons/400-24px/chevron_left.svg?react';
-import ChevronRightIcon from '@/material-icons/400-24px/chevron_right.svg?react';
 import CloseIcon from '@/material-icons/400-24px/close.svg?react';
 import UnfoldLessIcon from '@/material-icons/400-24px/unfold_less.svg?react';
 import UnfoldMoreIcon from '@/material-icons/400-24px/unfold_more.svg?react';
@@ -15,11 +13,13 @@ import type { IconProp } from 'mastodon/components/icon';
 import { Icon } from 'mastodon/components/icon';
 import { DeckColumnSettings } from 'mastodon/features/ui/components/deck_column_settings';
 import { DeckRuleSettings } from 'mastodon/features/ui/components/deck_rule_settings';
+import { DeckScrollSetting } from 'mastodon/features/ui/components/deck_scroll_setting';
 import { PrivateBlueskySettings } from 'mastodon/features/ui/components/private_bluesky_settings';
 import { TagDiscoverySettings } from 'mastodon/features/ui/components/tag_discovery_settings';
 import { TagVisibilitySettings } from 'mastodon/features/ui/components/tag_visibility_settings';
 import { ButtonInTabsBar } from 'mastodon/features/ui/util/columns_context';
 import {
+  DeckRouteContext,
   useColumnIndexContext,
   useDeckColumn,
   useDeckSplitView,
@@ -33,6 +33,7 @@ import { scrollTop } from 'mastodon/scroll';
 
 import { getColumnSkipLinkId } from '../features/ui/components/skip_links';
 
+import { ColumnMoveButtons } from './column_move_buttons';
 import { NavigationFocusTarget } from './navigation_focus_target';
 import { useAppHistory } from './router';
 import {
@@ -43,14 +44,6 @@ import {
 export const messages = defineMessages({
   show: { id: 'column_header.show_settings', defaultMessage: 'Show settings' },
   hide: { id: 'column_header.hide_settings', defaultMessage: 'Hide settings' },
-  moveLeft: {
-    id: 'column_header.moveLeft_settings',
-    defaultMessage: 'Move column to the left',
-  },
-  moveRight: {
-    id: 'column_header.moveRight_settings',
-    defaultMessage: 'Move column to the right',
-  },
   back: { id: 'column_back_button.label', defaultMessage: 'Back' },
 });
 
@@ -147,6 +140,7 @@ export const ColumnHeader: React.FC<Props> = ({
   const history = useAppHistory();
   const deck = useDeckColumn();
   const splitView = useDeckSplitView();
+  const isRoute = useContext(DeckRouteContext) && !pinned;
   const shuffleController = useTimelineShuffle();
   const shuffleSettingsKey =
     deck?.uuid ??
@@ -158,7 +152,14 @@ export const ColumnHeader: React.FC<Props> = ({
     (deck.columnType === 'ROUTE' ||
       (multiColumn && pinned && canSplitColumn(deck.columnType)))
   );
-  const showDisplaySettings = showDeckRules || showShuffleSetting;
+  const showScrollSetting = !!(
+    signedIn &&
+    multiColumn &&
+    deck &&
+    (showDeckRules || ['NOTIFICATIONS', 'DIRECT'].includes(deck.columnType))
+  );
+  const showDisplaySettings =
+    showDeckRules || showShuffleSetting || showScrollSetting;
   const showBlueskySettings =
     showDeckSettings &&
     deck.columnType === 'HASHTAG' &&
@@ -199,14 +200,6 @@ export const ColumnHeader: React.FC<Props> = ({
     },
     [onClick, splitView],
   );
-
-  const handleMoveLeft = useCallback(() => {
-    onMove?.(-1);
-  }, [onMove]);
-
-  const handleMoveRight = useCallback(() => {
-    onMove?.(1);
-  }, [onMove]);
 
   const handleTransitionEnd = useCallback(() => {
     setAnimating(false);
@@ -250,29 +243,6 @@ export const ColumnHeader: React.FC<Props> = ({
         <FormattedMessage id='column_header.unpin' defaultMessage='Unpin' />
       </button>
     );
-
-    moveButtons = splitView === null && (
-      <div className='column-header__setting-arrows'>
-        <button
-          title={intl.formatMessage(messages.moveLeft)}
-          aria-label={intl.formatMessage(messages.moveLeft)}
-          className='icon-button column-header__setting-btn'
-          onClick={handleMoveLeft}
-          type='button'
-        >
-          <Icon id='chevron-left' icon={ChevronLeftIcon} />
-        </button>
-        <button
-          title={intl.formatMessage(messages.moveRight)}
-          aria-label={intl.formatMessage(messages.moveRight)}
-          className='icon-button column-header__setting-btn'
-          onClick={handleMoveRight}
-          type='button'
-        >
-          <Icon id='chevron-right' icon={ChevronRightIcon} />
-        </button>
-      </div>
-    );
   } else if (multiColumn && onPin) {
     pinButton = (
       <button
@@ -284,6 +254,10 @@ export const ColumnHeader: React.FC<Props> = ({
         <FormattedMessage id='column_header.pin' defaultMessage='Pin' />
       </button>
     );
+  }
+
+  if (splitView === null && ((multiColumn && pinned) || isRoute)) {
+    moveButtons = <ColumnMoveButtons onMove={onMove} />;
   }
 
   if (
@@ -298,12 +272,13 @@ export const ColumnHeader: React.FC<Props> = ({
       {children && (
         <div className='column-header__collapsible__extra'>{children}</div>
       )}
-      {multiColumn && (Boolean(pinButton) || Boolean(moveButtons)) && (
-        <div className='column-header__advanced-buttons'>
-          {pinButton}
-          {moveButtons}
-        </div>
-      )}
+      {(multiColumn || isRoute) &&
+        (Boolean(pinButton) || Boolean(moveButtons)) && (
+          <div className='column-header__advanced-buttons'>
+            {pinButton}
+            {moveButtons}
+          </div>
+        )}
     </>
   );
   const hasStandard =
@@ -360,6 +335,7 @@ export const ColumnHeader: React.FC<Props> = ({
           className='column-header__collapsible__extra deck-settings-extension'
           hidden={activeSettingsTab !== 'display'}
         >
+          {showScrollSetting && <DeckScrollSetting uuid={deck.uuid} />}
           {showShuffleSetting && (
             <TimelineShuffleButtonSetting settingsKey={shuffleSettingsKey} />
           )}
@@ -399,7 +375,8 @@ export const ColumnHeader: React.FC<Props> = ({
     (children ||
       showDeckSettings ||
       showDisplaySettings ||
-      (multiColumn && onPin))
+      (multiColumn && onPin) ||
+      isRoute)
   ) {
     collapseButton = (
       <button

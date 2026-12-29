@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   canShuffleTimeline,
   reconcileTimelineShuffle,
+  readStableSplitAssignments,
+  saveStableSplitAssignments,
   shuffledTimelineEntries,
   shuffleTimeline,
 } from '../timeline_shuffle';
@@ -107,6 +109,44 @@ describe('timeline shuffle', () => {
             entry.id !== TIMELINE_GAP && entry.id !== TIMELINE_SUGGESTIONS,
         ),
     ).toHaveLength(6);
+  });
+
+  it('keeps chronological split membership stable on arrival and after a reload', () => {
+    const initial = reconcileTimelineShuffle(null, {
+      key: 'timeline',
+      count: 3,
+      items: posts,
+      classify,
+      stableSplitKey: 'stable-test',
+    });
+    const next = reconcileTimelineShuffle(initial, {
+      ...initial,
+      items: ['11', '10', ...posts],
+    });
+    expect(next.lanes).toEqual([
+      ['11', '9', '6', '3'],
+      ['10', '8', '5', '2'],
+      ['7', '4', '1'],
+    ]);
+    saveStableSplitAssignments(next);
+    const restored = reconcileTimelineShuffle(null, {
+      key: 'timeline',
+      count: 3,
+      items: ['12', '11', '10', '9', '8', '7'],
+      classify,
+      stableSplitKey: 'stable-test',
+      restoredAssignments: readStableSplitAssignments('stable-test'),
+    });
+    const older = reconcileTimelineShuffle(restored, {
+      ...restored,
+      items: ['12', '11', '10', ...posts],
+    });
+    expect(older.lanes).toEqual([
+      ['11', '9', '6', '3'],
+      ['10', '8', '5', '2'],
+      ['12', '7', '4', '1'],
+    ]);
+    sessionStorage.removeItem('mastodon:deck-split:stable-test');
   });
 
   it('starts in chronological order when the timeline or split count changes', () => {

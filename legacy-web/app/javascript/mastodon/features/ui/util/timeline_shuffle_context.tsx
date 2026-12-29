@@ -2,11 +2,16 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from 'react';
 
-import { reconcileTimelineShuffle, shuffleTimeline } from './timeline_shuffle';
+import {
+  reconcileTimelineShuffle,
+  saveStableSplitAssignments,
+  shuffleTimeline,
+} from './timeline_shuffle';
 import type {
   TimelineShuffleInput,
   TimelineShuffleState,
@@ -62,6 +67,10 @@ export const TimelineShuffleProvider: React.FC<React.PropsWithChildren> = ({
         : current,
     );
   }, []);
+
+  useEffect(() => {
+    if (state.timeline) saveStableSplitAssignments(state.timeline);
+  }, [state.timeline]);
 
   const value = useMemo(
     () => ({ ...state, register, update, shuffle }),

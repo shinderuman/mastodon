@@ -412,6 +412,7 @@
   "deck.settings.standard": "標準",
   "deck.settings.layout": "配置",
   "deck.settings.display": "表示",
+  "deck.settings.follow_new_posts": "新着投稿に自動スクロールする（先頭表示時）",
   "deck.settings.show_shuffle_button": "シャッフルボタンを表示する",
   "deck.settings.bluesky": "Bluesky",
   "deck.settings.discovery": "自動フォロー",

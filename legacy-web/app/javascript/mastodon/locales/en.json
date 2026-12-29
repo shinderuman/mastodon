@@ -636,6 +636,7 @@
   "deck.settings.standard": "Standard",
   "deck.settings.layout": "Layout",
   "deck.settings.display": "Display",
+  "deck.settings.follow_new_posts": "Follow new posts when at the top",
   "deck.settings.show_shuffle_button": "Show shuffle button",
   "deck.settings.bluesky": "Bluesky",
   "deck.settings.discovery": "Auto-follow",
