@@ -4927,29 +4927,6 @@ a.status-card {
   flex: 0 0 auto;
   z-index: 1;
 
-  &.active {
-    box-shadow: 0 1px 0 var(--color-bg-brand-softest);
-
-    &::before {
-      display: block;
-      content: '';
-      position: absolute;
-      bottom: -13px;
-      inset-inline-start: 0;
-      inset-inline-end: 0;
-      margin: 0 auto;
-      width: 60%;
-      pointer-events: none;
-      height: 28px;
-      z-index: 1;
-      background: radial-gradient(
-        ellipse,
-        rgb(from var(--color-bg-brand-base) r g b / 23%) 0%,
-        transparent 60%
-      );
-    }
-  }
-
   .announcements {
     z-index: 1;
     position: relative;
@@ -5046,9 +5023,23 @@ a.status-card {
   }
 
   &.active {
-    .column-header__icon {
-      color: var(--color-text-brand);
-      text-shadow: 0 0 10px var(--color-bg-brand-softest);
+    color: var(--color-text-on-brand-base);
+    background-color: var(--color-bg-brand-base);
+    border-color: var(--color-bg-brand-base);
+
+    .column-header__back-button,
+    .column-header__back-button.compact,
+    .column-header__button {
+      color: inherit;
+    }
+
+    .column-header__button:not(:disabled):is(:hover, .active) {
+      color: inherit;
+      background-color: color-mix(in srgb, currentColor 14%, transparent);
+    }
+
+    .column-header__button:disabled {
+      opacity: 0.5;
     }
   }
 
