@@ -3,6 +3,17 @@
 require 'rails_helper'
 
 RSpec.describe MediaAttachment, :attachment_processing do
+  describe 'video conversion styles' do
+    %w(video/quicktime video/webm).each do |content_type|
+      it "allows remuxing compatible streams in #{content_type}" do
+        attachment = described_class.new(file_content_type: content_type)
+        styles = described_class.send(:file_styles, attachment.file)
+
+        expect(styles[:original][:passthrough_options]).to eq(described_class::VIDEO_PASSTHROUGH_OPTIONS)
+      end
+    end
+  end
+
   describe '#video_or_gifv?' do
     it 'returns true for video and gifv attachments' do
       expect(described_class.new(type: :video))
