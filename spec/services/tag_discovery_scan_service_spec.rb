@@ -25,12 +25,26 @@ RSpec.describe TagDiscoveryScanService do
       post('6', 'video', '', media: 'video'),
       post('7', 'private', '', visibility: 'unlisted'),
     ]
-    allow(endpoint).to receive(:posts).with('aiイラスト', cursor: nil, only_media: true).and_return(posts)
+    allow(endpoint).to receive(:posts).with('aiイラスト', cursor: nil, only_media: true, limit: 40).and_return(posts)
 
     described_class.new.call(config)
 
     expect(config.accounts_for_following.pluck(:acct)).to contain_exactly('local@fedibird.com', 'japanese@remote.test')
     expect(source.reload.cursors['tags']).to eq('aiイラスト' => '7')
+  end
+
+  it 'groups Misskey tags in one OR search and maintains a shared cursor' do
+    source.update!(kind: 'misskey', host: 'neko.blue')
+    misskey = instance_double(TagDiscoveryEndpoint, kind: 'misskey', host: source.host)
+    allow(TagDiscoveryEndpoint).to receive(:new).with(source.host, kind: 'misskey').and_return(misskey)
+    Web::Setting.find_by!(user: owner.user).update!(data: { columns: [{ uuid: config.column_uuid, id: 'HASHTAG', params: { id: 'AIイラスト', tags: { any: [{ value: 'AI絵' }], all: [{ value: 'aiart' }] } } }] })
+    note = { 'id' => 'abcd', 'visibility' => 'public', 'user' => { 'username' => 'artist', 'host' => nil }, 'tags' => %w(aiイラスト aiart), 'files' => [{ 'type' => 'image/png' }] }
+    allow(misskey).to receive(:posts).with([%w(aiイラスト aiart), %w(ai絵 aiart)], cursor: nil, only_media: true, limit: 100).and_return([note])
+
+    described_class.new.call(config)
+
+    expect(source.reload.cursors['tags']).to eq('combined' => 'abcd')
+    expect(config.accounts_for_following.pluck(:acct)).to eq(['artist@neko.blue'])
   end
 
   def post(id, acct, content, tags: %w(aiイラスト aiart), media: 'image', visibility: 'public')

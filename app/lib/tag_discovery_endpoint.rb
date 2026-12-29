@@ -49,7 +49,8 @@ class TagDiscoveryEndpoint
     value = if kind == 'mastodon'
               request(:get, "/api/v1/timelines/tag/#{Addressable::URI.encode_component(tag, Addressable::URI::CharacterClasses::UNRESERVED)}", query: { limit: limit, only_media: only_media, min_id: cursor }.compact)
             else
-              request(:post, '/api/notes/search-by-tag', json: { tag: tag, limit: limit, withFiles: only_media, sinceId: cursor }.compact)
+              criteria = tag.is_a?(Array) ? { query: tag } : { tag: tag }
+              request(:post, '/api/notes/search-by-tag', json: criteria.merge(limit: limit, withFiles: only_media, renote: false, sinceId: cursor).compact)
             end
     raise Mastodon::ValidationError, 'Invalid tag API response' unless value.is_a?(Array) && value.all? { |entry| entry.is_a?(Hash) && entry['id'].is_a?(String) }
 

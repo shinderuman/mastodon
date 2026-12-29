@@ -17,16 +17,24 @@ class TagDiscoveryScanService < BaseService
   def scan_source(source)
     endpoint = TagDiscoveryEndpoint.new(source.host, kind: source.kind)
     cursors = source.cursors['signature'] == @signature ? source.cursors.fetch('tags', {}) : {}
+    searches = if endpoint.kind == 'misskey'
+                 # A single OR query prevents repeated searches from exhausting the server's request limit.
+                 { 'combined' => @conditions[:any].map { |tag| ([tag] + @conditions[:all]).uniq } }
+               else
+                 @conditions[:any].index_with { |tag| tag }
+               end
+    cursors = cursors.slice(*searches.keys)
+    limit = endpoint.kind == 'misskey' ? 100 : TagDiscoveryEndpoint::POST_LIMIT
     error = nil
-    @conditions[:any].each do |tag|
-      posts = endpoint.posts(tag, cursor: cursors[tag], only_media: @config.only_media?)
+    searches.each do |key, query|
+      posts = endpoint.posts(query, cursor: cursors[key], only_media: @config.only_media?, limit: limit)
       posts.each { |entry| discover(endpoint, entry) }
       # Mastodon IDs are decimal strings and Misskey IDs are lexically ordered.
       latest = endpoint.kind == 'mastodon' ? posts.pluck('id').max_by(&:to_i) : posts.pluck('id').max
-      cursors[tag] = latest if latest.present?
+      cursors[key] = latest if latest.present?
       source.update!(cursors: { 'signature' => @signature, 'tags' => cursors })
     rescue Mastodon::ValidationError, Mastodon::UnexpectedResponseError, *Mastodon::HTTP_CONNECTION_ERRORS => e
-      error = e.class.name
+      error = e.is_a?(Mastodon::UnexpectedResponseError) && e.response ? "HTTP #{e.response.code}" : e.class.name
       Rails.logger.warn("Tag discovery #{source.host}: #{error}")
       break
     end
