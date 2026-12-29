@@ -13,6 +13,15 @@ class REST::MediaAttachmentSerializer < ActiveModel::Serializer
     object.id.to_s
   end
 
+  def type
+    # Cached files remain usable even if the original host is offline. For
+    # missing files on a known unresolved host, use the existing unavailable
+    # preview instead of sending the browser to a proxy that cannot fetch it.
+    return 'unknown' if object.needs_redownload? && MediaDownloadControl.host_unavailable?(object.remote_url)
+
+    object.type
+  end
+
   def url
     if object.not_processed?
       nil

@@ -48,3 +48,13 @@ test('rejects hiding the last attachment even when requests come from different 
   expect(updateHiddenMediaIds(hidden, attachmentIds, '3', true)).toEqual(hidden);
   expect(updateHiddenMediaIds(hidden, attachmentIds, '2', false)).toEqual(ImmutableList(['1']));
 });
+
+test('shows an unavailable preview after a failed remote image and does not keep requesting it', () => {
+  const failed = fromJS([{ id: 'failed', type: 'image', preview_url: '/media_proxy/42/small', url: '/media_proxy/42/original', remote_url: 'https://unresolved.example/image.png' }]);
+  const { container, getByText } = render(<IntlProvider locale='en'><MediaGallery media={failed} height={200} visible /></IntlProvider>);
+  const img = container.querySelector('img');
+  expect(img).toBeTruthy();
+  fireEvent.error(img);
+  expect(container.querySelector('img')).toBeNull();
+  expect(getByText('Preview not available')).toBeTruthy();
+});
