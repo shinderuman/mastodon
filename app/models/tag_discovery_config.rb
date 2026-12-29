@@ -20,6 +20,14 @@ class TagDiscoveryConfig < ApplicationRecord
     account&.local? && account.user&.functional? && account.user.role.can?(:administrator)
   end
 
+  def self.follow_account_for(owner, column_uuid)
+    return unless authorized?(owner)
+
+    config = find_by(owner: owner, column_uuid: column_uuid)
+    account = config&.follow_account
+    account if config&.column.present? && account&.local? && account.user&.functional?
+  end
+
   def self.normalize_tags(values)
     Array(values).filter_map do |value|
       name = value.is_a?(Hash) ? value['value'] : value

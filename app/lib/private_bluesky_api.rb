@@ -1,0 +1,66 @@
+# frozen_string_literal: true
+
+module PrivateBlueskyApi
+  extend Redisable
+
+  COOLDOWN_KEY = 'private_bluesky:api_cooldown'
+  FAILURE_KEY = 'private_bluesky:api_rate_limit_failures'
+  SLOT_KEY = 'private_bluesky:feed_slot'
+
+  module_function
+
+  def cooling_down?
+    with_redis { |redis| redis.exists?(COOLDOWN_KEY) }
+  end
+
+  def claim_feed_slot
+    !cooling_down? && with_redis { |redis| redis.set(SLOT_KEY, '1', nx: true, ex: 60) }
+  end
+
+  def get(uri)
+    raise Mastodon::ValidationError, 'Bluesky API is temporarily rate limited' if cooling_down?
+
+    Request.new(:get, uri.to_s).perform do |response|
+      if response.code == 429
+        apply_cooldown(response)
+      elsif response.code == 200
+        with_redis { |redis| redis.del(FAILURE_KEY) }
+      end
+      yield response
+    end
+  end
+
+  def apply_cooldown(response)
+    with_redis do |redis|
+      failures = redis.incr(FAILURE_KEY)
+      redis.expire(FAILURE_KEY, 1.day.to_i)
+      now = Time.current.to_i
+      retry_after = response.headers['Retry-After'].to_s
+      delay = if retry_after.match?(/\A\d+\z/)
+                retry_after.to_i
+              elsif retry_after.present?
+                begin
+                  Time.httpdate(retry_after).to_i - now
+                rescue ArgumentError
+                  0
+                end
+              else
+                0
+              end
+      reset = response.headers['RateLimit-Reset'] || response.headers['X-RateLimit-Reset']
+      if reset.to_s.match?(/\A\d+\z/)
+        reset_time = reset.to_i
+        reset_delay = if reset_time > now
+                        reset_time - now
+                      elsif reset_time < 1.day.to_i
+                        reset_time
+                      else
+                        0
+                      end
+        delay = [delay, reset_delay].max
+      end
+      delay = [60 * (2**[failures - 1, 6].min) + rand(15), delay].max
+      redis.set(COOLDOWN_KEY, '1', ex: [delay, redis.ttl(COOLDOWN_KEY)].max)
+    end
+  end
+end

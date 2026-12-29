@@ -187,7 +187,7 @@ class Item extends PureComponent {
       width = 100;
     }
 
-    if (size === 4 || (size === 3 && index > 0)) {
+    if (size >= 4 || (size === 3 && index > 0)) {
       height = 50;
     }
 
@@ -440,7 +440,10 @@ class MediaGallery extends PureComponent {
     let children;
 
     const fullSize = this.isFullSizeEligible(media);
-    const style = stackImages ? { display: 'block' } : {
+    const style = stackImages ? { display: 'block' } : media.size > 4 ? {
+      gridTemplateRows: `repeat(${Math.ceil(media.size / 2)}, minmax(0, 1fr))`,
+      aspectRatio: `3 / ${Math.ceil(media.size / 2)}`,
+    } : {
       aspectRatio: fullSize ? `${media.getIn([0, 'meta', 'small', 'aspect'])}` : '3 / 2',
     };
 
@@ -476,7 +479,7 @@ class MediaGallery extends PureComponent {
               {retryAction}
             </div>
           )}
-          <div />
+          {size <= 4 && <div />}
         </div>
         {hiddenControls}
       </>

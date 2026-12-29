@@ -91,7 +91,7 @@ const parseTags = (tags = {}, mode) => {
   });
 };
 
-export function expandTimeline(timelineId, path, params = {}) {
+export function expandTimeline(timelineId, path, params = {}, refreshLatest = false) {
   return async (dispatch, getState) => {
     const timeline = getState().getIn(['timelines', timelineId], ImmutableMap());
     const isLoadingMore = !!params.max_id;
@@ -100,7 +100,7 @@ export function expandTimeline(timelineId, path, params = {}) {
       return;
     }
 
-    if (!params.max_id && !params.pinned && (timeline.get('items', ImmutableList()).size + timeline.get('pendingItems', ImmutableList()).size) > 0) {
+    if (!refreshLatest && !params.max_id && !params.pinned && (timeline.get('items', ImmutableList()).size + timeline.get('pendingItems', ImmutableList()).size) > 0) {
       const a = timeline.getIn(['pendingItems', 0]);
       const b = timeline.getIn(['items', 0]);
 
@@ -162,16 +162,20 @@ export const expandAccountFeaturedTimeline = (accountId, { tagged } = {}) => exp
 export const expandAccountMediaTimeline    = (accountId, { maxId, withReplies } = {}) => expandTimeline(`account:${accountId}:media${withReplies ? ':with_replies' : ''}`, `/api/v1/accounts/${accountId}/statuses`, { max_id: maxId, only_media: true, limit: 40, exclude_replies: !withReplies });
 export const expandListTimeline            = (id, { maxId } = {}) => expandTimeline(`list:${id}`, `/api/v1/timelines/list/${id}`, { max_id: maxId });
 export const expandLinkTimeline            = (url, { maxId } = {}) => expandTimeline(`link:${url}`, `/api/v1/timelines/link`, { url, max_id: maxId });
-export const expandHashtagTimeline         = (hashtag, { maxId, tags, local } = {}) => {
-  return expandTimeline(`hashtag:${hashtag}${local ? ':local' : ''}`, `/api/v1/timelines/tag/${hashtag}`, {
+export const hashtagTimelineKey = (hashtag, local, privateColumnId, includeUnlisted, includeFollowers) => `hashtag:${hashtag}${local ? ':local' : ''}${privateColumnId ? `:private:${privateColumnId}:${Number(!!includeUnlisted)}${Number(!!includeFollowers)}` : ''}`;
+
+export const expandHashtagTimeline = (hashtag, { maxId, tags, local, privateColumnId, includeUnlisted, includeFollowers, refreshLatest } = {}) => {
+  const path = privateColumnId ? `/api/web/tag_timelines/${encodeURIComponent(privateColumnId)}/${encodeURIComponent(hashtag)}` : `/api/v1/timelines/tag/${encodeURIComponent(hashtag)}`;
+  return expandTimeline(hashtagTimelineKey(hashtag, local, privateColumnId, includeUnlisted, includeFollowers), path, {
     max_id: maxId,
     any:    parseTags(tags, 'any'),
     all:    parseTags(tags, 'all'),
     none:   parseTags(tags, 'none'),
     local:  local,
+    ...(privateColumnId && { include_unlisted: includeUnlisted, include_followers: includeFollowers }),
     ...(hashtag === expandedHashtagTimeline.tag && { limit: expandedHashtagTimeline.pageSize }),
     ...(mediaOnlyHashtags.includes(hashtag) && { only_media: true }),
-  });
+  }, refreshLatest);
 };
 
 export const fillHomeTimelineGaps      = () => fillTimelineGaps('home', '/api/v1/timelines/home', {});

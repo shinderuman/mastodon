@@ -13,9 +13,13 @@
   :listened_queues_only: true
   :schedule:
     private_bluesky_scheduler:
-      every: '2m'
+      every: '10s'
       class: Scheduler::PrivateBlueskyScheduler
       queue: scheduler
+    remote_media_recovery_scheduler:
+      every: '5s'
+      class: RemoteMediaRecoveryWorker
+      queue: pull
     tag_discovery_scheduler:
       every: '1m'
       class: Scheduler::TagDiscoveryScheduler

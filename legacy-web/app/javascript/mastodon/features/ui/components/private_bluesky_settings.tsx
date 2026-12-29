@@ -124,7 +124,7 @@ export const PrivateBlueskySettings: React.FC = () => {
             />
             <input
               type='text'
-              placeholder='example.bsky.social'
+              placeholder='example.bsky.social / https://bsky.app/profile/…'
               value={handle}
               onChange={handleChange}
               onKeyDown={handleKeyDown}

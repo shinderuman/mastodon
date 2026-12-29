@@ -9,6 +9,6 @@ class Scheduler::PrivateBlueskyScheduler
     owner = PrivateBlueskyFeed.owner
     return unless PrivateBlueskyFeed.sync_enabled?(owner)
 
-    PrivateBlueskyFeed.sources(owner).pluck(:did).each { |did| PrivateBlueskySyncWorker.perform_async(did) }
+    PrivateBlueskySyncWorker.perform_async
   end
 end

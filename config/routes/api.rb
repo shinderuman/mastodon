@@ -370,6 +370,9 @@ namespace :api, format: false do
 
   namespace :web do
     resource :settings, only: [:update]
+    get 'tag_timelines/:column_uuid/statuses/:id', to: 'private_tag_timelines#show_status', as: :private_tag_status
+    get 'tag_timelines/:column_uuid/media/:id/:style', to: 'private_tag_media#show', as: :private_tag_media
+    get 'tag_timelines/:column_uuid/:id', to: 'private_tag_timelines#show', as: :private_tag_timeline
     get 'tag_discovery/:column_uuid', to: 'tag_discovery#show'
     put 'tag_discovery/:column_uuid', to: 'tag_discovery#update'
     post 'tag_discovery/:column_uuid/probe', to: 'tag_discovery#probe'

@@ -59,7 +59,7 @@ RSpec.describe 'Private Bluesky reader' do
       expect(response.parsed_body.pluck(:id)).to include(external_post.virtual_id)
 
       expect do
-        post '/api/web/private_bluesky/sources', params: { handle: "@#{handle}" }
+        post '/api/web/private_bluesky/sources', params: { handle: "https://bsky.app/profile/#{handle}" }
       end.not_to change(PrivateBlueskySource, :count)
       expect(response).to have_http_status(200)
       expect(source.reload.active?).to be(true)

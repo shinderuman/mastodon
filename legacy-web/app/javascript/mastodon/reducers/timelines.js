@@ -130,7 +130,7 @@ const updateTimeline = (state, timeline, status, usePendingItems) => {
   }
 
   const expandedHashtagKey = `hashtag:${expandedHashtagTimeline.tag}`;
-  const isExpandedHashtag = timeline === expandedHashtagKey || timeline === `${expandedHashtagKey}:local`;
+  const isExpandedHashtag = timeline === expandedHashtagKey || timeline === `${expandedHashtagKey}:local` || timeline.startsWith(`${expandedHashtagKey}:private:`) || timeline.startsWith(`${expandedHashtagKey}:local:private:`);
   const retentionLimit = isExpandedHashtag ? expandedHashtagTimeline.retentionLimit : 40;
   const retainedAfterTrim = isExpandedHashtag ? expandedHashtagTimeline.retainedAfterTrim : 20;
   const retainedIds = top && ids.size > retentionLimit ? ids.take(retainedAfterTrim) : ids;

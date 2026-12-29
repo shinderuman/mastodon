@@ -7,27 +7,26 @@ class PrivateBlueskySyncService < BaseService
 
   def call(source, backfill: false)
     @source = source
-    return if backfill && (source.backfill_complete? || source.backfill_cursor.blank?)
+    @cache_media_ids = []
+    return if backfill && source.backfill_complete?
 
-    cursor = backfill ? source.backfill_cursor : nil
-    page = fetch(cursor)
+    cursor = backfill ? source.backfill_cursor : source.recent_cursor
     previously_known = source.private_bluesky_posts.exists?
-    loop do
-      entries = page.fetch('feed')
-      known = previously_known && source.private_bluesky_posts.where(uri: entries.filter_map { |entry| entry.dig('post', 'uri') }).exists?
-      source.transaction do
-        entries.each { |entry| import(entry) }
-        if backfill || !previously_known
-          next_cursor = page['cursor'].presence
-          next_cursor = nil if next_cursor == cursor
-          source.update!(backfill_cursor: next_cursor, backfill_complete: next_cursor.nil?)
-        end
+    initial = !previously_known && !source.backfill_complete? && source.backfill_cursor.blank? && source.recent_cursor.blank?
+    page = fetch(cursor)
+    entries = page.fetch('feed')
+    known = previously_known && source.private_bluesky_posts.where(uri: entries.filter_map { |entry| entry.dig('post', 'uri') }).exists?
+    next_cursor = page['cursor'].presence
+    next_cursor = nil if next_cursor == cursor
+    source.transaction do
+      entries.each { |entry| import(entry) }
+      if backfill || initial
+        source.update!(backfill_cursor: next_cursor, backfill_complete: next_cursor.nil?)
+      else
+        source.update!(recent_cursor: known ? nil : next_cursor)
       end
-      break if backfill || !previously_known || known || page['cursor'].blank? || page['cursor'] == cursor
-
-      cursor = page['cursor']
-      page = fetch(cursor)
     end
+    @cache_media_ids.each { |id| PrivateBlueskyCacheWorker.perform_async(id) }
   end
 
   private
@@ -35,7 +34,7 @@ class PrivateBlueskySyncService < BaseService
   def fetch(cursor)
     uri = Addressable::URI.parse(API)
     uri.query_values = { actor: @source.did, limit: 100, filter: 'posts_no_replies', cursor: cursor }.compact
-    Request.new(:get, uri.to_s).perform do |response|
+    PrivateBlueskyApi.get(uri) do |response|
       raise Mastodon::UnexpectedResponseError, response unless response.code == 200
 
       JSON.parse(response.body.to_s)
@@ -59,7 +58,7 @@ class PrivateBlueskySyncService < BaseService
     published_at = Time.iso8601(record['createdAt'])
     entry_record = @source.private_bluesky_posts.find_or_initialize_by(uri: post['uri'])
     images = images_for(post['embed'])
-    media_changed = entry_record.new_record? || entry_record.cid != post['cid'] || (images.present? && entry_record.private_bluesky_media.empty?)
+    media_changed = entry_record.new_record? || entry_record.cid != post['cid'] || images.filter_map { |image| PrivateBlueskyFeed.image_url(image['fullsize']) } != entry_record.private_bluesky_media.pluck(:remote_url)
     entry_record.assign_attributes(
       cid: post['cid'],
       source_url: "https://bsky.app/profile/#{@source.did}/post/#{match[1]}",
@@ -77,14 +76,23 @@ class PrivateBlueskySyncService < BaseService
     return [] unless embed.is_a?(Hash)
 
     embed = embed['media'] if embed['$type'] == 'app.bsky.embed.recordWithMedia#view'
-    embed.is_a?(Hash) && embed['$type'] == 'app.bsky.embed.images#view' ? Array(embed['images']) : []
+    return [] unless embed.is_a?(Hash)
+
+    case embed['$type']
+    when 'app.bsky.embed.images#view'
+      Array(embed['images']).take(4)
+    when 'app.bsky.embed.gallery#view'
+      Array(embed['items']).select { |item| item['$type'] == 'app.bsky.embed.gallery#viewImage' }.take(20)
+    else
+      []
+    end
   end
 
   def sync_media(post, images)
     urls = []
-    images.take(4).each_with_index do |image, index|
+    images.each_with_index do |image, index|
       full = PrivateBlueskyFeed.image_url(image['fullsize'])
-      thumb = PrivateBlueskyFeed.image_url(image['thumb'])
+      thumb = PrivateBlueskyFeed.image_url(image['thumb'] || image['thumbnail'])
       next unless full && thumb
 
       urls << full
@@ -96,6 +104,7 @@ class PrivateBlueskySyncService < BaseService
         width: image.dig('aspectRatio', 'width'),
         height: image.dig('aspectRatio', 'height')
       )
+      @cache_media_ids << medium.id if post.favourited_at.present? && !medium.cached?
     end
     post.private_bluesky_media.where.not(remote_url: urls).destroy_all
   end

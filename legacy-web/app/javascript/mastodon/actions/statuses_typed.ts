@@ -55,7 +55,7 @@ export const setStatusQuotePolicy = createDataLoadingThunk(
 export const retryStatusMedia = createAppThunk(
   async (
     { statusId, mediaIds }: { statusId: string; mediaIds: string[] },
-    { dispatch },
+    { dispatch, getState },
   ) => {
     if (privateBlueskyPostId(statusId)) {
       const { data } = await api().post<{
@@ -72,9 +72,20 @@ export const retryStatusMedia = createAppThunk(
     // The existing media proxy downloads uncached attachments before sending
     // its redirect. Avoid following that redirect and downloading the image
     // into JavaScript; the gallery will request the newly cached preview.
+    const privateColumnId = getState()?.statuses.getIn([
+      statusId,
+      'private_tag_column_uuid',
+    ]) as string | undefined;
+    const privatePath = privateColumnId
+      ? `/api/web/tag_timelines/${encodeURIComponent(privateColumnId)}`
+      : undefined;
+    const proxyPath = privatePath ? `${privatePath}/media` : '/media_proxy';
+    const statusPath = privatePath
+      ? `${privatePath}/statuses`
+      : '/api/v1/statuses';
     const downloads = await Promise.allSettled(
       mediaIds.map((id) =>
-        fetch(`/media_proxy/${encodeURIComponent(id)}/small`, {
+        fetch(`${proxyPath}/${encodeURIComponent(id)}/small`, {
           cache: 'no-store',
           credentials: 'same-origin',
           redirect: 'manual',
@@ -83,7 +94,7 @@ export const retryStatusMedia = createAppThunk(
     );
 
     const { data } = await api().get<ApiStatusJSON>(
-      `/api/v1/statuses/${encodeURIComponent(statusId)}`,
+      `${statusPath}/${encodeURIComponent(statusId)}`,
       {
         headers: { 'Cache-Control': 'no-cache' },
       },
@@ -110,7 +121,7 @@ export const retryStatusMedia = createAppThunk(
         download.value.ok ||
         (download.value.type === 'opaqueredirect' &&
           !new URL(attachment.url, window.location.href).pathname.startsWith(
-            '/media_proxy/',
+            `${proxyPath}/`,
           ))
       );
     });

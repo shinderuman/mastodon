@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_030000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_051000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1149,6 +1149,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_030000) do
     t.string "did", null: false
     t.string "display_name", default: "", null: false
     t.string "handle", default: "", null: false
+    t.datetime "last_backfilled_at"
+    t.datetime "last_polled_at"
+    t.string "recent_cursor"
     t.datetime "updated_at", null: false
     t.index ["account_id", "did"], name: "index_private_bluesky_sources_on_account_id_and_did", unique: true
     t.index ["account_id"], name: "index_private_bluesky_sources_on_account_id"
@@ -1203,6 +1206,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_030000) do
     t.boolean "requires_opt_in", default: false, null: false
     t.bigint "account_id", null: false
     t.index ["uri"], name: "index_relays_on_uri", unique: true
+  end
+
+  create_table "remote_media_recoveries", force: :cascade do |t|
+    t.integer "attempts", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.string "last_error"
+    t.datetime "next_attempt_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
+    t.integer "priority", default: 1, null: false
+    t.integer "restored_count", default: 0, null: false
+    t.integer "state", default: 0, null: false
+    t.bigint "status_id", null: false
+    t.datetime "updated_at", null: false
+    t.index ["state", "priority", "next_attempt_at", "id"], name: "index_remote_media_recoveries_on_pending"
+    t.index ["status_id"], name: "index_remote_media_recoveries_on_status_id", unique: true
   end
 
   create_table "report_notes", force: :cascade do |t|
@@ -1799,6 +1816,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_030000) do
   add_foreign_key "relay_preferences", "accounts", on_delete: :cascade
   add_foreign_key "relay_preferences", "relays", on_delete: :cascade
   add_foreign_key "relays", "accounts", on_delete: :cascade
+  add_foreign_key "remote_media_recoveries", "statuses", on_delete: :cascade
   add_foreign_key "report_notes", "accounts", on_delete: :cascade
   add_foreign_key "report_notes", "reports", on_delete: :cascade
   add_foreign_key "reports", "accounts", column: "action_taken_by_account_id", name: "fk_bca45b75fd", on_delete: :nullify
