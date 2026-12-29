@@ -18,6 +18,7 @@ class InitialStateSerializer < ActiveModel::Serializer
 
     if object.current_account
       store[:me]                = object.current_account.id.to_s
+      store[:tag_discovery]     = TagDiscoveryConfig.authorized?(object.current_account)
       store[:private_bluesky_feed] = PrivateBlueskyFeed.enabled_for?(object.current_account)
       if store[:private_bluesky_feed]
         store[:private_bluesky_sources] = PrivateBlueskyFeed.source_list(object.current_account)

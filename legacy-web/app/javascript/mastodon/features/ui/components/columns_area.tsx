@@ -101,12 +101,20 @@ const DeckColumn: React.FC<{
     () => ({
       uuid: column.uuid,
       columnType: column.id,
+      tag: column.id === 'HASHTAG' ? column.params?.id : undefined,
       showSource: split?.showSource !== false,
       count: split?.count ?? 0,
       targets,
       scrollPositions,
     }),
-    [column.uuid, column.id, split, targets, scrollPositions],
+    [
+      column.uuid,
+      column.id,
+      column.params?.id,
+      split,
+      targets,
+      scrollPositions,
+    ],
   );
 
   return (

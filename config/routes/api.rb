@@ -370,6 +370,13 @@ namespace :api, format: false do
 
   namespace :web do
     resource :settings, only: [:update]
+    get 'tag_discovery/:column_uuid', to: 'tag_discovery#show'
+    put 'tag_discovery/:column_uuid', to: 'tag_discovery#update'
+    post 'tag_discovery/:column_uuid/probe', to: 'tag_discovery#probe'
+    get 'tag_discovery/:column_uuid/history', to: 'tag_discovery#history'
+    get 'tag_discovery/:column_uuid/exclusions', to: 'tag_discovery#exclusions'
+    post 'tag_discovery/:column_uuid/exclusions', to: 'tag_discovery#exclude'
+    delete 'tag_discovery/:column_uuid/exclusions/:id', to: 'tag_discovery#unexclude'
     post 'private_bluesky/sources', to: 'private_bluesky#add_source'
     delete 'private_bluesky/sources/:id', to: 'private_bluesky#remove_source'
     get 'private_bluesky/posts', to: 'private_bluesky#posts', as: :private_bluesky_posts

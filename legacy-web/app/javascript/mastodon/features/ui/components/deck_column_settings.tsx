@@ -5,8 +5,6 @@ import { FormattedMessage } from 'react-intl';
 import { fromJS } from 'immutable';
 
 import { changeSetting } from 'mastodon/actions/settings';
-import { expandedHashtagTimeline } from 'mastodon/hashtag_timeline';
-import { privateBlueskyFeed } from 'mastodon/initial_state';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { useDeckColumnLabel } from '../util/deck_column_labels';
@@ -19,8 +17,6 @@ import {
 } from '../util/deck_layout';
 import type { DeckLayout, DeckColumnSplit } from '../util/deck_layout';
 
-import { PrivateBlueskySettings } from './private_bluesky_settings';
-
 export const DeckColumnSettings: React.FC<{
   uuid: string;
   columnType: string;
@@ -29,12 +25,6 @@ export const DeckColumnSettings: React.FC<{
   const layout = useAppSelector(selectDeckLayout);
   const columnLabel = useDeckColumnLabel();
   const dispatch = useAppDispatch();
-  const showBlueskySettings =
-    privateBlueskyFeed &&
-    columnType === 'HASHTAG' &&
-    columns
-      .find((column) => column.uuid === uuid)
-      ?.params?.id?.toLowerCase() === expandedHashtagTimeline.tag.toLowerCase();
 
   const group = layout.groups.find(
     ({ top, bottom }) => top === uuid || bottom === uuid,
@@ -148,7 +138,6 @@ export const DeckColumnSettings: React.FC<{
 
   return (
     <div className='deck-column-settings'>
-      {showBlueskySettings && <PrivateBlueskySettings />}
       <h3 className='deck-settings-heading'>
         <FormattedMessage
           id='deck.layout.title'

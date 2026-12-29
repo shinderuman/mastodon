@@ -15,6 +15,8 @@ import type { IconProp } from 'mastodon/components/icon';
 import { Icon } from 'mastodon/components/icon';
 import { DeckColumnSettings } from 'mastodon/features/ui/components/deck_column_settings';
 import { DeckRuleSettings } from 'mastodon/features/ui/components/deck_rule_settings';
+import { PrivateBlueskySettings } from 'mastodon/features/ui/components/private_bluesky_settings';
+import { TagDiscoverySettings } from 'mastodon/features/ui/components/tag_discovery_settings';
 import { ButtonInTabsBar } from 'mastodon/features/ui/util/columns_context';
 import {
   useColumnIndexContext,
@@ -22,7 +24,9 @@ import {
   useDeckSplitView,
 } from 'mastodon/features/ui/util/deck_context';
 import { canSplitColumn } from 'mastodon/features/ui/util/deck_layout';
+import { expandedHashtagTimeline } from 'mastodon/hashtag_timeline';
 import { useIdentity } from 'mastodon/identity_context';
+import { privateBlueskyFeed, tagDiscovery } from 'mastodon/initial_state';
 import { scrollTop } from 'mastodon/scroll';
 
 import { getColumnSkipLinkId } from '../features/ui/components/skip_links';
@@ -103,6 +107,16 @@ export interface Props {
   shuffleDisabled?: boolean;
 }
 
+type SettingsTab = 'standard' | 'layout' | 'display' | 'bluesky' | 'discovery';
+
+const settingsTabs = defineMessages({
+  standard: { id: 'deck.settings.standard', defaultMessage: 'Standard' },
+  layout: { id: 'deck.settings.layout', defaultMessage: 'Layout' },
+  display: { id: 'deck.settings.display', defaultMessage: 'Display' },
+  bluesky: { id: 'deck.settings.bluesky', defaultMessage: 'Bluesky' },
+  discovery: { id: 'deck.settings.discovery', defaultMessage: 'Auto-follow' },
+});
+
 export const ColumnHeader: React.FC<Props> = ({
   title,
   icon,
@@ -134,18 +148,23 @@ export const ColumnHeader: React.FC<Props> = ({
     (deck.columnType === 'ROUTE' ||
       (multiColumn && pinned && canSplitColumn(deck.columnType)))
   );
+  const showBlueskySettings =
+    showDeckSettings &&
+    deck.columnType === 'HASHTAG' &&
+    privateBlueskyFeed &&
+    deck.tag?.toLowerCase() === expandedHashtagTimeline.tag.toLowerCase();
+  const showDiscoverySettings =
+    showDeckSettings && tagDiscovery && deck.columnType === 'HASHTAG';
   const [collapsed, setCollapsed] = useState(true);
   const [animating, setAnimating] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'standard' | 'extension'>(
-    'standard',
-  );
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('standard');
 
-  const selectStandardSettings = useCallback(() => {
-    setSettingsTab('standard');
-  }, []);
-  const selectExtensionSettings = useCallback(() => {
-    setSettingsTab('extension');
-  }, []);
+  const selectSettings = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      setSettingsTab(event.currentTarget.value as SettingsTab);
+    },
+    [],
+  );
 
   const handleToggleClick = useCallback(
     (e: React.MouseEvent) => {
@@ -278,8 +297,20 @@ export const ColumnHeader: React.FC<Props> = ({
   );
   const hasStandard =
     Boolean(children) || Boolean(pinButton) || Boolean(moveButtons);
-  const hasExtension = showDeckSettings || showDeckRules;
-  const activeSettingsTab = hasStandard ? settingsTab : 'extension';
+  const hasExtension =
+    showDeckSettings ||
+    showDeckRules ||
+    showBlueskySettings ||
+    showDiscoverySettings;
+  const availableTabs: SettingsTab[] = [];
+  if (hasStandard) availableTabs.push('standard');
+  if (showDeckSettings) availableTabs.push('layout');
+  if (showDeckRules) availableTabs.push('display');
+  if (showBlueskySettings) availableTabs.push('bluesky');
+  if (showDiscoverySettings) availableTabs.push('discovery');
+  const activeSettingsTab = availableTabs.includes(settingsTab)
+    ? settingsTab
+    : availableTabs[0];
   const collapsedContent = hasExtension ? (
     <>
       <div
@@ -287,27 +318,17 @@ export const ColumnHeader: React.FC<Props> = ({
         role='group'
         aria-label={intl.formatMessage(messages.show)}
       >
-        <button
-          type='button'
-          aria-pressed={activeSettingsTab === 'standard'}
-          disabled={!hasStandard}
-          onClick={selectStandardSettings}
-        >
-          <FormattedMessage
-            id='deck.settings.standard'
-            defaultMessage='Standard settings'
-          />
-        </button>
-        <button
-          type='button'
-          aria-pressed={activeSettingsTab === 'extension'}
-          onClick={selectExtensionSettings}
-        >
-          <FormattedMessage
-            id='deck.settings.extension'
-            defaultMessage='Extension settings'
-          />
-        </button>
+        {availableTabs.map((tab) => (
+          <button
+            type='button'
+            key={tab}
+            value={tab}
+            aria-pressed={activeSettingsTab === tab}
+            onClick={selectSettings}
+          >
+            <FormattedMessage {...settingsTabs[tab]} />
+          </button>
+        ))}
       </div>
       <div
         className='deck-settings-standard'
@@ -315,17 +336,40 @@ export const ColumnHeader: React.FC<Props> = ({
       >
         {standardContent}
       </div>
-      <div
-        className='column-header__collapsible__extra deck-settings-extension'
-        hidden={activeSettingsTab !== 'extension'}
-      >
-        {showDeckSettings && (
+      {showDeckSettings && (
+        <div
+          className='column-header__collapsible__extra deck-settings-extension'
+          hidden={activeSettingsTab !== 'layout'}
+        >
           <DeckColumnSettings uuid={deck.uuid} columnType={deck.columnType} />
-        )}
-        {showDeckRules && (
+        </div>
+      )}
+      {showDeckRules && (
+        <div
+          className='column-header__collapsible__extra deck-settings-extension'
+          hidden={activeSettingsTab !== 'display'}
+        >
           <DeckRuleSettings uuid={deck.uuid} splitCount={deck.count} />
-        )}
-      </div>
+        </div>
+      )}
+      {showBlueskySettings && (
+        <div
+          className='column-header__collapsible__extra deck-settings-extension'
+          hidden={activeSettingsTab !== 'bluesky'}
+        >
+          <div className='deck-column-settings'>
+            <PrivateBlueskySettings />
+          </div>
+        </div>
+      )}
+      {showDiscoverySettings && (
+        <div
+          className='column-header__collapsible__extra deck-settings-extension'
+          hidden={activeSettingsTab !== 'discovery'}
+        >
+          <TagDiscoverySettings columnUuid={deck.uuid} />
+        </div>
+      )}
     </>
   ) : (
     standardContent

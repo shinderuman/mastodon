@@ -24,6 +24,7 @@ interface InitialStateMeta {
   mascot: string | null;
   me?: string;
   private_bluesky_feed?: boolean;
+  tag_discovery?: boolean;
   private_bluesky_sources?: { id: string; did: string; handle: string }[];
   moved_to_account_id?: string;
   owner?: string;
@@ -125,6 +126,7 @@ export const limitedFederationMode = getMeta('limited_federation_mode');
 export const mascot = getMeta('mascot');
 export const me = getMeta('me');
 export const privateBlueskyFeed = getMeta('private_bluesky_feed') ?? false;
+export const tagDiscovery = getMeta('tag_discovery') ?? false;
 export const privateBlueskySources = getMeta('private_bluesky_sources') ?? [];
 export const movedToAccountId = getMeta('moved_to_account_id');
 export const owner = getMeta('owner');

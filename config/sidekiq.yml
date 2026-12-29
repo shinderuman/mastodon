@@ -16,6 +16,10 @@
       every: '2m'
       class: Scheduler::PrivateBlueskyScheduler
       queue: scheduler
+    tag_discovery_scheduler:
+      every: '1m'
+      class: Scheduler::TagDiscoveryScheduler
+      queue: scheduler
     scheduled_statuses_scheduler:
       every: '5m'
       class: Scheduler::ScheduledStatusesScheduler

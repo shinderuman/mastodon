@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_28_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_030000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1425,6 +1425,57 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_130000) do
     t.index ["status_id"], name: "index_statuses_tags_on_status_id"
   end
 
+  create_table "tag_discovery_accounts", force: :cascade do |t|
+    t.string "acct", null: false
+    t.datetime "created_at", null: false
+    t.boolean "excluded", default: false, null: false
+    t.bigint "follow_account_id", null: false
+    t.datetime "followed_at"
+    t.bigint "owner_id", null: false
+    t.datetime "retry_at"
+    t.string "source_host"
+    t.string "state", default: "pending", null: false
+    t.bigint "tag_discovery_config_id", null: false
+    t.bigint "target_account_id"
+    t.datetime "updated_at", null: false
+    t.index ["follow_account_id"], name: "index_tag_discovery_accounts_on_follow_account_id"
+    t.index ["owner_id", "follow_account_id", "acct"], name: "index_tag_discovery_accounts_on_owner_follow_and_acct", unique: true
+    t.index ["owner_id"], name: "index_tag_discovery_accounts_on_owner_id"
+    t.index ["tag_discovery_config_id", "state", "excluded"], name: "index_tag_discovery_accounts_on_config_state_excluded"
+    t.index ["tag_discovery_config_id"], name: "index_tag_discovery_accounts_on_tag_discovery_config_id"
+    t.index ["target_account_id"], name: "index_tag_discovery_accounts_on_target_account_id"
+  end
+
+  create_table "tag_discovery_configs", force: :cascade do |t|
+    t.string "column_uuid", null: false
+    t.datetime "created_at", null: false
+    t.jsonb "custom_tags", default: [], null: false
+    t.boolean "enabled", default: false, null: false
+    t.bigint "follow_account_id", null: false
+    t.integer "interval_minutes", default: 10, null: false
+    t.boolean "japanese_only", default: true, null: false
+    t.datetime "next_run_at"
+    t.boolean "only_media", default: true, null: false
+    t.bigint "owner_id", null: false
+    t.string "tag_mode", default: "column", null: false
+    t.datetime "updated_at", null: false
+    t.index ["follow_account_id"], name: "index_tag_discovery_configs_on_follow_account_id"
+    t.index ["owner_id", "column_uuid"], name: "index_tag_discovery_configs_on_owner_id_and_column_uuid", unique: true
+    t.index ["owner_id"], name: "index_tag_discovery_configs_on_owner_id"
+  end
+
+  create_table "tag_discovery_sources", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.jsonb "cursors", default: {}, null: false
+    t.string "host", null: false
+    t.string "kind", null: false
+    t.string "last_error"
+    t.bigint "tag_discovery_config_id", null: false
+    t.datetime "updated_at", null: false
+    t.index ["tag_discovery_config_id", "host"], name: "index_tag_discovery_sources_on_config_and_host", unique: true
+    t.index ["tag_discovery_config_id"], name: "index_tag_discovery_sources_on_tag_discovery_config_id"
+  end
+
   create_table "tag_follows", force: :cascade do |t|
     t.bigint "account_id", null: false
     t.datetime "created_at", null: false
@@ -1775,6 +1826,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_130000) do
   add_foreign_key "statuses", "statuses", column: "reblog_of_id", on_delete: :cascade
   add_foreign_key "statuses_tags", "statuses", on_delete: :cascade
   add_foreign_key "statuses_tags", "tags", name: "fk_3081861e21", on_delete: :cascade
+  add_foreign_key "tag_discovery_accounts", "accounts", column: "follow_account_id", on_delete: :cascade
+  add_foreign_key "tag_discovery_accounts", "accounts", column: "owner_id", on_delete: :cascade
+  add_foreign_key "tag_discovery_accounts", "accounts", column: "target_account_id", on_delete: :nullify
+  add_foreign_key "tag_discovery_accounts", "tag_discovery_configs", on_delete: :cascade
+  add_foreign_key "tag_discovery_configs", "accounts", column: "follow_account_id", on_delete: :cascade
+  add_foreign_key "tag_discovery_configs", "accounts", column: "owner_id", on_delete: :cascade
+  add_foreign_key "tag_discovery_sources", "tag_discovery_configs", on_delete: :cascade
   add_foreign_key "tag_follows", "accounts", on_delete: :cascade
   add_foreign_key "tag_follows", "tags", on_delete: :cascade
   add_foreign_key "tag_trends", "tags", on_delete: :cascade

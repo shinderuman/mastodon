@@ -1,0 +1,39 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe TagDiscoveryScanService do
+  let(:owner) { Fabricate(:admin_user).account }
+  let(:following_account) { Fabricate(:user).account }
+  let(:config) { TagDiscoveryConfig.create!(owner: owner, follow_account: following_account, column_uuid: 'column-id', enabled: true) }
+  let!(:source) { config.tag_discovery_sources.create!(host: 'fedibird.com', kind: 'mastodon') }
+  let(:endpoint) { instance_double(TagDiscoveryEndpoint, kind: 'mastodon', host: source.host) }
+
+  before do
+    Web::Setting.create!(user: owner.user, data: { columns: [{ uuid: config.column_uuid, id: 'HASHTAG', params: { id: 'AIイラスト', tags: { all: [{ value: 'aiart' }], none: [{ value: 'excluded' }] } } }] })
+    allow(TagDiscoveryEndpoint).to receive(:new).with(source.host, kind: source.kind).and_return(endpoint)
+    allow(endpoint).to receive(:profile_text).and_return('English only')
+  end
+
+  it 'accepts authors from monitored communities and Japanese-language remote accounts, with the configured tag and image conditions' do
+    posts = [
+      post('1', 'local', ''),
+      post('2', 'japanese@remote.test', 'かわいいイラスト'),
+      post('3', 'english@remote.test', 'Art #AIイラスト'),
+      post('4', 'different', '', tags: ['aiイラスト']),
+      post('5', 'excluded', '', tags: %w(aiイラスト aiart excluded)),
+      post('6', 'video', '', media: 'video'),
+      post('7', 'private', '', visibility: 'unlisted'),
+    ]
+    allow(endpoint).to receive(:posts).with('aiイラスト', cursor: nil, only_media: true).and_return(posts)
+
+    described_class.new.call(config)
+
+    expect(config.accounts_for_following.pluck(:acct)).to contain_exactly('local@fedibird.com', 'japanese@remote.test')
+    expect(source.reload.cursors['tags']).to eq('aiイラスト' => '7')
+  end
+
+  def post(id, acct, content, tags: %w(aiイラスト aiart), media: 'image', visibility: 'public')
+    { 'id' => id, 'account' => { 'acct' => acct }, 'content' => content, 'tags' => tags.map { |tag| { 'name' => tag } }, 'media_attachments' => [{ 'type' => media }], 'visibility' => visibility }
+  end
+end

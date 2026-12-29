@@ -42,6 +42,7 @@ export interface DeckSplitTarget {
 export interface DeckColumnContextValue {
   uuid: string;
   columnType: string;
+  tag?: string;
   showSource: boolean;
   count: number;
   targets: DeckSplitTarget[];

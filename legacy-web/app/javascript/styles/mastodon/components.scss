@@ -3121,14 +3121,17 @@ a.account__display-name {
   background: var(--color-bg-secondary);
 
   button {
-    flex: 1 1 0;
-    padding: 12px 8px 9px;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 12px 4px 9px;
     border: 0;
     border-bottom: 3px solid transparent;
     background: transparent;
     color: var(--color-text-secondary);
     font: inherit;
+    font-size: 12px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
 
     &[aria-pressed='true'] {
@@ -3238,6 +3241,34 @@ a.account__display-name {
   span {
     overflow-wrap: anywhere;
   }
+}
+
+.deck-discovery-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  input {
+    flex: 1;
+  }
+
+  button {
+    flex: 0 0 auto;
+  }
+}
+
+.deck-discovery-management {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border-primary);
+}
+
+.deck-discovery-error,
+.deck-discovery-date {
+  display: block;
+  color: var(--color-text-secondary);
 }
 
 .deck-settings-heading {
