@@ -5023,9 +5023,9 @@ a.status-card {
   }
 
   &.active {
-    color: var(--color-text-on-brand-base);
-    background-color: var(--color-bg-brand-base);
-    border-color: var(--color-bg-brand-base);
+    color: var(--color-text-primary);
+    background-color: var(--color-bg-brand-softest);
+    box-shadow: inset 0 -2px #7773b2;
 
     .column-header__back-button,
     .column-header__back-button.compact,
