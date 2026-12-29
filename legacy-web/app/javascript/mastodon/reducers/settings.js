@@ -137,9 +137,12 @@ const defaultColumns = fromJS([
 ]);
 
 const cleanDeckLayout = state => {
+  const uuids = new Set(state.get('columns', defaultColumns).map(column => column.get('uuid')));
   if (state.has('deckRules')) {
-    const uuids = new Set(state.get('columns').map(column => column.get('uuid')));
     state = state.update('deckRules', rules => rules.filter((_, key) => key.startsWith('route:') || uuids.has(key)));
+  }
+  if (state.has('deckShuffleButtons')) {
+    state = state.update('deckShuffleButtons', buttons => buttons.filter((_, key) => key.startsWith('route:') || uuids.has(key)));
   }
   if (!state.has('deckLayout')) return state;
 

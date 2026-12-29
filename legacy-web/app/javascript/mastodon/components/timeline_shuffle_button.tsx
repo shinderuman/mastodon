@@ -1,8 +1,11 @@
 import { useCallback } from 'react';
 
-import { useIntl, defineMessage } from 'react-intl';
+import { useIntl, defineMessage, FormattedMessage } from 'react-intl';
+
+import type { Collection } from 'immutable';
 
 import ShuffleIcon from '@/material-icons/400-24px/shuffle.svg?react';
+import { changeSetting } from 'mastodon/actions/settings';
 import { useColumnsContext } from 'mastodon/features/ui/util/columns_context';
 import {
   useDeckColumn,
@@ -11,6 +14,7 @@ import {
 import { canShuffleTimeline } from 'mastodon/features/ui/util/timeline_shuffle';
 import { useTimelineShuffle } from 'mastodon/features/ui/util/timeline_shuffle_context';
 import { scrollTop } from 'mastodon/scroll';
+import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { Icon } from './icon';
 
@@ -19,13 +23,54 @@ const shuffleLabel = defineMessage({
   defaultMessage: 'Shuffle posts',
 });
 
+const useShuffleButtonVisible = (settingsKey: string) =>
+  useAppSelector(
+    (state) =>
+      (state.settings as Collection<string, unknown>).getIn([
+        'deckShuffleButtons',
+        settingsKey,
+      ]) === true,
+  );
+
+export const TimelineShuffleButtonSetting: React.FC<{
+  settingsKey: string;
+}> = ({ settingsKey }) => {
+  const dispatch = useAppDispatch();
+  const visible = useShuffleButtonVisible(settingsKey);
+  const handleChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      dispatch(
+        changeSetting(
+          ['deckShuffleButtons', settingsKey],
+          event.target.checked,
+        ),
+      );
+    },
+    [dispatch, settingsKey],
+  );
+
+  return (
+    <div className='deck-column-settings'>
+      <label className='deck-column-settings__check'>
+        <input type='checkbox' checked={visible} onChange={handleChange} />
+        <FormattedMessage
+          id='deck.settings.show_shuffle_button'
+          defaultMessage='Show shuffle button'
+        />
+      </label>
+    </div>
+  );
+};
+
 export const TimelineShuffleButton: React.FC<{
+  settingsKey: string;
   onScrollToTop?: () => void;
   onShuffle?: () => void;
   disabled?: boolean;
-}> = ({ onScrollToTop, onShuffle, disabled }) => {
+}> = ({ settingsKey, onScrollToTop, onShuffle, disabled }) => {
   const intl = useIntl();
   const controller = useTimelineShuffle();
+  const visible = useShuffleButtonVisible(settingsKey);
   const deck = useDeckColumn();
   const splitView = useDeckSplitView();
   const { multiColumn } = useColumnsContext();
@@ -52,7 +97,7 @@ export const TimelineShuffleButton: React.FC<{
     [deck, multiColumn, onScrollToTop, shuffle, splitView],
   );
 
-  if (!controller?.views) return null;
+  if (!visible || !controller?.views) return null;
 
   const label = intl.formatMessage(shuffleLabel);
   return (

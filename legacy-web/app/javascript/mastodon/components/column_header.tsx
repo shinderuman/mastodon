@@ -25,6 +25,7 @@ import {
   useDeckSplitView,
 } from 'mastodon/features/ui/util/deck_context';
 import { canSplitColumn } from 'mastodon/features/ui/util/deck_layout';
+import { useTimelineShuffle } from 'mastodon/features/ui/util/timeline_shuffle_context';
 import { expandedHashtagTimeline } from 'mastodon/hashtag_timeline';
 import { useIdentity } from 'mastodon/identity_context';
 import { privateBlueskyFeed, tagDiscovery } from 'mastodon/initial_state';
@@ -34,7 +35,10 @@ import { getColumnSkipLinkId } from '../features/ui/components/skip_links';
 
 import { NavigationFocusTarget } from './navigation_focus_target';
 import { useAppHistory } from './router';
-import { TimelineShuffleButton } from './timeline_shuffle_button';
+import {
+  TimelineShuffleButton,
+  TimelineShuffleButtonSetting,
+} from './timeline_shuffle_button';
 
 export const messages = defineMessages({
   show: { id: 'column_header.show_settings', defaultMessage: 'Show settings' },
@@ -143,12 +147,18 @@ export const ColumnHeader: React.FC<Props> = ({
   const history = useAppHistory();
   const deck = useDeckColumn();
   const splitView = useDeckSplitView();
+  const shuffleController = useTimelineShuffle();
+  const shuffleSettingsKey =
+    deck?.uuid ??
+    `route:${history.location.pathname.replace(/^\/deck(?=\/)/, '')}`;
+  const showShuffleSetting = signedIn && !!shuffleController?.views;
   const showDeckSettings = !!(multiColumn && pinned && deck);
   const showDeckRules = !!(
     deck &&
     (deck.columnType === 'ROUTE' ||
       (multiColumn && pinned && canSplitColumn(deck.columnType)))
   );
+  const showDisplaySettings = showDeckRules || showShuffleSetting;
   const showBlueskySettings =
     showDeckSettings &&
     deck.columnType === 'HASHTAG' &&
@@ -300,13 +310,13 @@ export const ColumnHeader: React.FC<Props> = ({
     Boolean(children) || Boolean(pinButton) || Boolean(moveButtons);
   const hasExtension =
     showDeckSettings ||
-    showDeckRules ||
+    showDisplaySettings ||
     showBlueskySettings ||
     showDiscoverySettings;
   const availableTabs: SettingsTab[] = [];
   if (hasStandard) availableTabs.push('standard');
   if (showDeckSettings) availableTabs.push('layout');
-  if (showDeckRules) availableTabs.push('display');
+  if (showDisplaySettings) availableTabs.push('display');
   if (showBlueskySettings) availableTabs.push('bluesky');
   if (showDiscoverySettings) availableTabs.push('discovery');
   const activeSettingsTab = availableTabs.includes(settingsTab)
@@ -345,15 +355,20 @@ export const ColumnHeader: React.FC<Props> = ({
           <DeckColumnSettings uuid={deck.uuid} columnType={deck.columnType} />
         </div>
       )}
-      {showDeckRules && (
+      {showDisplaySettings && (
         <div
           className='column-header__collapsible__extra deck-settings-extension'
           hidden={activeSettingsTab !== 'display'}
         >
+          {showShuffleSetting && (
+            <TimelineShuffleButtonSetting settingsKey={shuffleSettingsKey} />
+          )}
           {showDiscoverySettings && activeSettingsTab === 'display' && (
             <TagVisibilitySettings columnUuid={deck.uuid} />
           )}
-          <DeckRuleSettings uuid={deck.uuid} splitCount={deck.count} />
+          {showDeckRules && (
+            <DeckRuleSettings uuid={deck.uuid} splitCount={deck.count} />
+          )}
         </div>
       )}
       {showBlueskySettings && (
@@ -381,7 +396,10 @@ export const ColumnHeader: React.FC<Props> = ({
 
   if (
     signedIn &&
-    (children || showDeckSettings || showDeckRules || (multiColumn && onPin))
+    (children ||
+      showDeckSettings ||
+      showDisplaySettings ||
+      (multiColumn && onPin))
   ) {
     collapseButton = (
       <button
@@ -453,11 +471,14 @@ export const ColumnHeader: React.FC<Props> = ({
         )}
 
         <div className='column-header__buttons'>
-          <TimelineShuffleButton
-            onScrollToTop={onClick}
-            onShuffle={onShuffle}
-            disabled={shuffleDisabled}
-          />
+          {showShuffleSetting && (
+            <TimelineShuffleButton
+              settingsKey={shuffleSettingsKey}
+              onScrollToTop={onClick}
+              onShuffle={onShuffle}
+              disabled={shuffleDisabled}
+            />
+          )}
           {extraButton}
           {collapseButton}
         </div>
