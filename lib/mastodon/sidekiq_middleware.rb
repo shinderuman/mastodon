@@ -3,7 +3,15 @@
 class Mastodon::SidekiqMiddleware
   BACKTRACE_LIMIT = 3
 
-  def call(_worker_class, job, _queue, &block)
+  def call(_worker_class, job, queue, &block)
+    # Jobs queued prior to this release retain their original queue in Redis.
+    # Move them only when fetched, retaining their JID, arguments and retries.
+    if job['class'] == 'RedownloadMediaWorker' && !%w(media media_recovery).include?(queue)
+      return Sidekiq::Client.push(job.merge('queue' => 'media_recovery')) || raise('Could not route media recovery job')
+    elsif job['class'] == 'PostProcessMediaWorker' && queue != 'media'
+      return Sidekiq::Client.push(job.merge('queue' => 'media')) || raise('Could not route media job')
+    end
+
     setup_query_log_tags(job) do
       Chewy.strategy(:mastodon, &block)
     end

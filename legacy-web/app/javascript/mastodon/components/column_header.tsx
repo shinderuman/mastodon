@@ -25,6 +25,7 @@ import {
   useDeckSplitView,
 } from 'mastodon/features/ui/util/deck_context';
 import { canSplitColumn } from 'mastodon/features/ui/util/deck_layout';
+import { deckScrollScope } from 'mastodon/features/ui/util/deck_scroll';
 import { useTimelineShuffle } from 'mastodon/features/ui/util/timeline_shuffle_context';
 import { expandedHashtagTimeline } from 'mastodon/hashtag_timeline';
 import { useIdentity } from 'mastodon/identity_context';
@@ -213,12 +214,17 @@ export const ColumnHeader: React.FC<Props> = ({
     onPin?.();
   }, [history, pinned, onPin]);
 
+  const viewUnread =
+    active &&
+    (!deck?.count ||
+      deck.pendingUnread ||
+      deck.scrollPositions.get(deckScrollScope(splitView)) !== true);
   const wrapperClassName = classNames('column-header__wrapper', className, {
-    active,
+    active: viewUnread,
   });
 
   const headingClassName = classNames('column-header', {
-    active,
+    active: viewUnread,
   });
 
   const collapsibleClassName = classNames('column-header__collapsible', {

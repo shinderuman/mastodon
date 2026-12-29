@@ -129,7 +129,7 @@ it('moves the unpinned route using the existing column header arrows', () => {
   expect(layout()).toEqual(previous);
 });
 
-it('stores the new-post scroll setting independently for split lanes', () => {
+it('shares the new-post scroll setting across split lanes', () => {
   const store = configureStore({
     reducer: { settings },
     middleware: getDefaultMiddleware => getDefaultMiddleware({ serializableCheck: false, immutableCheck: false }),
@@ -153,6 +153,8 @@ it('stores the new-post scroll setting independently for split lanes', () => {
   const checkbox = screen.getByRole('checkbox', { name: 'Follow new posts when at the top' });
   expect(checkbox.checked).toBe(true);
   fireEvent.click(checkbox);
-  expect(store.getState().settings.getIn(['deckFollowNewPosts', 'shared', 'split:0'])).toBe(false);
-  expect(store.getState().settings.getIn(['deckFollowNewPosts', 'shared', 'split:1'])).toBeUndefined();
+  expect(store.getState().settings.getIn(['deckFollowNewPosts', 'shared'])).toBe(false);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Show settings' })[0]);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Display' }).at(-1));
+  expect(screen.getAllByRole('checkbox', { name: 'Follow new posts when at the top' }).every(box => !box.checked)).toBe(true);
 });

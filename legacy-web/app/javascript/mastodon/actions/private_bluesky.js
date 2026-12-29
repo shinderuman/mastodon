@@ -42,3 +42,15 @@ export function togglePrivateBlueskyFavourite(id) {
     }
   };
 }
+
+export function removePrivateBlueskySource(sourceId) {
+  return async (dispatch) => {
+    try {
+      const { data } = await api().delete(`/api/web/private_bluesky/sources/${encodeURIComponent(sourceId)}`);
+      dispatch({ type: PRIVATE_BLUESKY_SOURCES_UPDATE, sources: data });
+      void dispatch(fetchPrivateBlueskyPosts());
+    } catch (error) {
+      dispatch(showAlertForError(error));
+    }
+  };
+}

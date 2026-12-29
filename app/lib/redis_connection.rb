@@ -15,7 +15,7 @@ class RedisConnection
 
     def pool_size
       if Sidekiq.server?
-        Sidekiq.default_configuration[:concurrency]
+        Sidekiq.default_configuration.total_concurrency
       else
         ENV['MAX_THREADS'] || 5
       end

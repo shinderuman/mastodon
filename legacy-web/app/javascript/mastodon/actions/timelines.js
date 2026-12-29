@@ -214,11 +214,12 @@ export function expandTimelineFail(timeline, error, isLoadingMore) {
   };
 }
 
-export function scrollTopTimeline(timeline, top) {
+export function scrollTopTimeline(timeline, top, retainItems = false) {
   return {
     type: TIMELINE_SCROLL_TOP,
     timeline,
     top,
+    retainItems,
   };
 }
 

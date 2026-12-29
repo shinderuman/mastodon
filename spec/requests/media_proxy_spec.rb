@@ -27,6 +27,21 @@ RSpec.describe 'Media Proxy' do
       end
     end
 
+    context 'when a remote file cannot be fetched' do
+      let(:status) { Fabricate(:status) }
+      let(:media_attachment) { Fabricate(:media_attachment, status: status, file: nil, remote_url: 'https://example.com/unavailable.png') }
+
+      it 'returns a retryable response and suppresses immediate repeated requests' do
+        request = stub_request(:get, media_attachment.remote_url).to_timeout
+        2.times do
+          get "/media_proxy/#{media_attachment.id}/small"
+          expect(response).to have_http_status(503)
+          expect(response.headers['Retry-After'].to_i).to be_positive
+        end
+        expect(request).to have_been_requested.once
+      end
+    end
+
     context 'when there is not an attached status' do
       let(:media_attachment) { Fabricate(:media_attachment, status: status, remote_url: 'http://example.com/attachment.png') }
 

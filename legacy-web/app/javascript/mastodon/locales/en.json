@@ -608,6 +608,7 @@
   "deck.private_bluesky.enable": "Enable Bluesky",
   "deck.private_bluesky.handle": "Bluesky handle",
   "deck.private_bluesky.add": "Add account",
+  "deck.private_bluesky.remove_account_from_post": "Stop importing this Bluesky account",
   "deck.private_bluesky.remove": "Remove",
   "deck.rules.all_splits": "All split views",
   "deck.rules.author_and_images_only": "Show only the author and images",

@@ -83,15 +83,44 @@ export const retryStatusMedia = createAppThunk(
     const statusPath = privatePath
       ? `${privatePath}/statuses`
       : '/api/v1/statuses';
-    const downloads = await Promise.allSettled(
-      mediaIds.map((id) =>
-        fetch(`${proxyPath}/${encodeURIComponent(id)}/small`, {
-          cache: 'no-store',
-          credentials: 'same-origin',
-          redirect: 'manual',
-        }),
-      ),
-    );
+    // A missing video is queued by the proxy and completed in the media
+    // worker. Only poll responses that explicitly report pending work.
+    const downloads: PromiseSettledResult<Response>[] = [];
+    let pending = mediaIds.map((_, index) => index);
+    for (let attempt = 0; pending.length && attempt < 7; attempt++) {
+      if (attempt > 0)
+        await new Promise((resolve) => setTimeout(resolve, 5000));
+      const next: number[] = [];
+      // Several attachments may have expired together. Limit each wave of
+      // proxy requests so a retry cannot occupy all the web workers.
+      for (let offset = 0; offset < pending.length; offset += 2) {
+        const batch = pending.slice(offset, offset + 2);
+        const results = await Promise.allSettled(
+          batch.map((index) =>
+            fetch(
+              `${proxyPath}/${encodeURIComponent(mediaIds[index] ?? '')}/small`,
+              {
+                cache: 'no-store',
+                credentials: 'same-origin',
+                redirect: 'manual',
+              },
+            ),
+          ),
+        );
+        batch.forEach((index, position) => {
+          const result = results[position];
+          if (!result) return;
+          downloads[index] = result;
+          if (
+            result.status === 'fulfilled' &&
+            result.value.status === 503 &&
+            result.value.headers?.get('X-Media-Download-Pending') === 'true'
+          )
+            next.push(index);
+        });
+      }
+      pending = next;
+    }
 
     const { data } = await api().get<ApiStatusJSON>(
       `${statusPath}/${encodeURIComponent(statusId)}`,

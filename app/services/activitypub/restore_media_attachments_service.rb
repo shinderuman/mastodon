@@ -58,7 +58,7 @@ class ActivityPub::RestoreMediaAttachmentsService < BaseService
       next if content_type.present? && !MediaAttachment.supported_mime_types.include?(content_type)
       next unless medium.needs_redownload?
 
-      RedownloadMediaWorker.perform_in((index * 2).seconds, medium.id)
+      RedownloadMediaWorker.set(queue: 'media_recovery').perform_in((index * 2).seconds, medium.id, false)
     end
     new_media.size
   end

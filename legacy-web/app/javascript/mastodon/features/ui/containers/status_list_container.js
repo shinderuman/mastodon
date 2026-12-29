@@ -77,12 +77,12 @@ const makeMapStateToProps = () => {
 
 const mapDispatchToProps = (dispatch, { timelineId }) => ({
 
-  onScrollToTop: debounce(() => {
-    dispatch(scrollTopTimeline(timelineId, true));
+  onScrollToTop: debounce((retainItems = false) => {
+    dispatch(scrollTopTimeline(timelineId, true, retainItems));
   }, 100),
 
-  onScroll: debounce(() => {
-    dispatch(scrollTopTimeline(timelineId, false));
+  onScroll: debounce((retainItems = false) => {
+    dispatch(scrollTopTimeline(timelineId, false, retainItems));
   }, 100),
 
   onLoadPending: () => dispatch(loadPending(timelineId)),

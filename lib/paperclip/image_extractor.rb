@@ -35,8 +35,7 @@ module Paperclip
       dst.binmode
 
       begin
-        command = Terrapin::CommandLine.new(Rails.configuration.x.ffmpeg_binary, '-i :source -loglevel :loglevel -y :destination', logger: Paperclip.logger)
-        command.run(source: @file.path, destination: dst.path, loglevel: 'fatal')
+        MediaConversion.run('-nostdin -i :source -loglevel :loglevel -y :destination', { source: @file.path, destination: dst.path, loglevel: 'fatal' })
       rescue Terrapin::ExitStatusError
         dst.close(true)
         return nil

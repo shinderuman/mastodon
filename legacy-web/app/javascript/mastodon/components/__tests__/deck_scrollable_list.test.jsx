@@ -79,3 +79,10 @@ it('loads older pages before restoring an off-screen saved post', () => {
   update(['7', '6', '5', '4', '3', '2', '1'], { hasMore: false });
   expect(container.querySelector('.scrollable').scrollTop).toBe(350);
 });
+
+
+it('reports physical top even when automatic following is disabled', () => {
+  const onScrollToTop = vi.fn();
+  mount(false, ['3', '2', '1'], { onScrollToTop });
+  expect(onScrollToTop).toHaveBeenCalledWith(true);
+});

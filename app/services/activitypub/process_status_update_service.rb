@@ -135,9 +135,13 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     @next_media_attachments.each do |media_attachment|
       next if media_attachment.skip_download
 
-      media_attachment.download_file! if media_attachment.remote_url_previously_changed?
-      media_attachment.download_thumbnail! if media_attachment.thumbnail_remote_url_previously_changed?
-      media_attachment.save
+      MediaConversion.without_conversion do
+        media_attachment.download_file! if media_attachment.remote_url_previously_changed?
+        media_attachment.download_thumbnail! if media_attachment.thumbnail_remote_url_previously_changed?
+        media_attachment.save
+      end
+    rescue MediaConversion::Deferred
+      RedownloadMediaWorker.perform_async(media_attachment.id)
     rescue Mastodon::UnexpectedResponseError, *Mastodon::HTTP_CONNECTION_ERRORS
       RedownloadMediaWorker.perform_in(rand(PROCESSING_DELAY), media_attachment.id)
     rescue Seahorse::Client::NetworkingError => e

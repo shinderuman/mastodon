@@ -327,9 +327,19 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
 
         next if unsupported_media_type?(media_attachment_parser.file_content_type) || skip_download?
 
-        media_attachment.download_file!
-        media_attachment.download_thumbnail!
-        media_attachment.save
+        content_type = media_attachment_parser.file_content_type
+        if MediaAttachment::VIDEO_MIME_TYPES.include?(content_type) || MediaAttachment::AUDIO_MIME_TYPES.include?(content_type) || content_type == 'image/gif'
+          RedownloadMediaWorker.perform_async(media_attachment.id, false)
+          next
+        end
+
+        MediaConversion.without_conversion do
+          media_attachment.download_file!
+          media_attachment.download_thumbnail!
+          media_attachment.save
+        end
+      rescue MediaConversion::Deferred
+        RedownloadMediaWorker.perform_async(media_attachment.id)
       rescue Mastodon::UnexpectedResponseError, *Mastodon::HTTP_CONNECTION_ERRORS
         RedownloadMediaWorker.perform_in(rand(PROCESSING_DELAY), media_attachment.id)
       rescue Seahorse::Client::NetworkingError => e

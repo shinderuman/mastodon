@@ -384,6 +384,7 @@
   "deck.private_bluesky.enable": "Blueskyを有効にする",
   "deck.private_bluesky.handle": "Blueskyアカウント",
   "deck.private_bluesky.add": "アカウントを追加",
+  "deck.private_bluesky.remove_account_from_post": "このBlueskyアカウントの取り込みを解除",
   "deck.private_bluesky.remove": "解除",
   "deck.rules.all_splits": "分割先共通",
   "deck.rules.author_and_images_only": "投稿者と画像だけを表示",

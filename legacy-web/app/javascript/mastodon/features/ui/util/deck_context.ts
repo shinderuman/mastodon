@@ -47,6 +47,9 @@ export interface DeckColumnContextValue {
   count: number;
   targets: DeckSplitTarget[];
   scrollPositions: Map<string, boolean>;
+  scrollPositionsChanged?: () => void;
+  pendingUnread?: boolean;
+  setPendingUnread?: (pending: boolean) => void;
 }
 
 export const DeckColumnContext = createContext<DeckColumnContextValue | null>(

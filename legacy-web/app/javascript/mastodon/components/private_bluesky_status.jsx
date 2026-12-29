@@ -1,22 +1,26 @@
 import { useState, useCallback } from 'react';
 import { useIntl } from 'react-intl';
 
+import MoreHorizIcon from '@/material-icons/400-24px/more_horiz.svg?react';
 import StarIcon from '@/material-icons/400-24px/star-fill.svg?react';
 import StarBorderIcon from '@/material-icons/400-24px/star.svg?react';
 import { openModal } from 'mastodon/actions/modal';
-import { togglePrivateBlueskyFavourite } from 'mastodon/actions/private_bluesky';
+import { removePrivateBlueskySource, togglePrivateBlueskyFavourite } from 'mastodon/actions/private_bluesky';
 import { Avatar } from 'mastodon/components/avatar';
 import { ContentWarning } from 'mastodon/components/content_warning';
+import { Dropdown } from 'mastodon/components/dropdown_menu';
 import { Hotkeys } from 'mastodon/components/hotkeys';
 import { IconButton } from 'mastodon/components/icon_button';
 import { StatusMediaGallery } from 'mastodon/components/media_gallery';
 import { RelativeTimestamp } from 'mastodon/components/relative_timestamp';
+import { selectPrivateBlueskySources } from 'mastodon/features/ui/util/private_bluesky';
 import { getHiddenMediaIds, getVisibleMedia } from 'mastodon/features/ui/util/hidden_media';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 export function PrivateBlueskyStatus({ id, deckPresentation = {} }) {
   const status = useAppSelector(state => state.statuses.get(id));
   const account = useAppSelector(state => state.accounts.get(status?.get('account')));
+  const source = useAppSelector(state => selectPrivateBlueskySources(state).find(item => item.did === status?.get('private_bluesky_did')));
   const hiddenMediaIds = useAppSelector(state => getHiddenMediaIds(state, id));
   const dispatch = useAppDispatch();
   const intl = useIntl();
@@ -51,6 +55,10 @@ export function PrivateBlueskyStatus({ id, deckPresentation = {} }) {
     if (status) window.open(status.get('url'), '_blank', 'noopener');
   }, [status]);
 
+  const removeSource = useCallback(() => {
+    if (source) void dispatch(removePrivateBlueskySource(source.id));
+  }, [dispatch, source]);
+
   if (!status || !account) return null;
 
   const sensitive = status.get('sensitive');
@@ -74,6 +82,9 @@ export function PrivateBlueskyStatus({ id, deckPresentation = {} }) {
             <a className='status__relative-time' href={status.get('url')} target='_blank' rel='noopener noreferrer' title='Bluesky'>
               <RelativeTimestamp timestamp={status.get('created_at')} />
             </a>
+            {source && <Dropdown items={[{ text: intl.formatMessage({ id: 'deck.private_bluesky.remove_account_from_post', defaultMessage: 'Stop importing this Bluesky account' }), action: removeSource }]} placement='bottom-end'>
+              <IconButton icon='ellipsis-h' iconComponent={MoreHorizIcon} title={intl.formatMessage({ id: 'status.more', defaultMessage: 'More' })} />
+            </Dropdown>}
           </div>
           {!deckPresentation.hidePostText && <ContentWarning status={status} expanded={expanded} onClick={() => setRevealed(value => !value)} />}
           {expanded && (

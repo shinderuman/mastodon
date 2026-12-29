@@ -1,5 +1,5 @@
 import PropTypes from 'prop-types';
-import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import ImmutablePureComponent from 'react-immutable-pure-component';
@@ -13,6 +13,7 @@ import { PrivateBlueskyStatus } from 'mastodon/components/private_bluesky_status
 import { InlineFollowSuggestions } from 'mastodon/features/home_timeline/components/inline_follow_suggestions';
 import { PinnedShowAllButton } from '@/mastodon/features/account_timeline/components/pinned_statuses';
 import { useDeckColumn, useDeckSplitView, useDeckRules } from 'mastodon/features/ui/util/deck_context';
+import { deckScrollScope, useDeckFollowNewPosts } from 'mastodon/features/ui/util/deck_scroll';
 import { partitionTimelineEntries } from 'mastodon/features/ui/util/deck_layout';
 import { evaluateDeckRules } from 'mastodon/features/ui/util/deck_rules';
 import { readStableSplitAssignments, reconcileTimelineShuffle, shuffledTimelineEntries } from 'mastodon/features/ui/util/timeline_shuffle';
@@ -161,6 +162,13 @@ export default function DeckStatusList(props) {
   const splitIndex = useDeckSplitView();
   const dispatch = useAppDispatch();
   const positions = deck?.count && props.onScrollToTop ? deck.scrollPositions : null;
+  const followNewPosts = useDeckFollowNewPosts();
+  const followRef = useRef(followNewPosts);
+  followRef.current = followNewPosts;
+  const scope = deckScrollScope(splitIndex);
+  const notifyPositions = deck?.scrollPositionsChanged;
+  const setPendingUnread = deck?.setPendingUnread;
+  useEffect(() => { setPendingUnread?.(props.numPending > 0); }, [props.numPending, setPendingUnread]);
   const scrollKey = splitIndex == null ? props.scrollKey : `${props.scrollKey}:split:${splitIndex}`;
   const timelineId = props.timelineId;
   const shuffle = useTimelineShuffle();
@@ -219,18 +227,21 @@ export default function DeckStatusList(props) {
 
   const setTop = useCallback((top) => {
     if (!positions) return;
-    positions.set(scrollKey, top);
-    dispatch(scrollTopTimeline(timelineId, [...positions.values()].every(Boolean)));
-  }, [dispatch, positions, scrollKey, timelineId]);
+    if (positions.get(scope) !== top) {
+      positions.set(scope, top);
+      notifyPositions?.();
+    }
+    dispatch(scrollTopTimeline(timelineId, [...positions.values()].every(Boolean), !followRef.current));
+  }, [dispatch, notifyPositions, positions, scope, timelineId]);
 
   useEffect(() => {
     if (!positions) return;
-    if (!positions.has(scrollKey)) setTop(true);
+    if (!positions.has(scope)) setTop(true);
     return () => {
-      positions.delete(scrollKey);
-      if (positions.size) dispatch(scrollTopTimeline(timelineId, [...positions.values()].every(Boolean)));
+      positions.delete(scope);
+      if (positions.size) dispatch(scrollTopTimeline(timelineId, [...positions.values()].every(Boolean), !followRef.current));
     };
-  }, [dispatch, positions, scrollKey, setTop, timelineId]);
+  }, [dispatch, positions, scope, setTop, timelineId]);
 
   const onScrollToTop = useCallback(() => setTop(true), [setTop]);
   const onScroll = useCallback(() => setTop(false), [setTop]);

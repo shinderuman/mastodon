@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'sidekiq/api'
+
 class RemoteMediaRecoveryWorker
   include Sidekiq::Worker
   include Redisable
@@ -9,6 +11,9 @@ class RemoteMediaRecoveryWorker
   sidekiq_options queue: 'pull', retry: 0, lock: :until_executed, lock_ttl: 5.minutes.to_i
 
   def perform
+    # Do not keep discovering old attachments while downloads are backlogged.
+    return if Sidekiq::Queue.new('media_recovery').size >= 16 || Sidekiq::Queue.new('media').size >= 4 || Sidekiq::Queue.new('pull').size >= 32 || Sidekiq::Queue.new('default').size >= 32 || Sidekiq::Queue.new('ingress').size >= 16
+
     with_redis_lock('remote_media_recovery', raise_on_failure: false) do
       job = RemoteMediaRecovery.pending.where('next_attempt_at <= ?', Time.current).order(:priority, :next_attempt_at, :id).first
       next unless job

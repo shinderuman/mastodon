@@ -5,6 +5,7 @@ import { FormattedMessage } from 'react-intl';
 import { showAlertForError } from 'mastodon/actions/alerts';
 import {
   fetchPrivateBlueskyPosts,
+  removePrivateBlueskySource,
   PRIVATE_BLUESKY_SOURCES_UPDATE,
 } from 'mastodon/actions/private_bluesky';
 import { changeSetting } from 'mastodon/actions/settings';
@@ -28,16 +29,16 @@ export const PrivateBlueskySettings: React.FC = () => {
     async (removeId?: string) => {
       setBusy(true);
       try {
-        const { data } = removeId
-          ? await api().delete<typeof privateBlueskySources>(
-              `/api/web/private_bluesky/sources/${removeId}`,
-            )
-          : await api().post<typeof privateBlueskySources>(
-              '/api/web/private_bluesky/sources',
-              { handle: handle.trim() },
-            );
+        if (removeId) {
+          await dispatch(removePrivateBlueskySource(removeId));
+          return;
+        }
+        const { data } = await api().post<typeof privateBlueskySources>(
+          '/api/web/private_bluesky/sources',
+          { handle: handle.trim() },
+        );
         dispatch({ type: PRIVATE_BLUESKY_SOURCES_UPDATE, sources: data });
-        if (!removeId) setHandle('');
+        setHandle('');
         void dispatch(fetchPrivateBlueskyPosts());
       } catch (error) {
         dispatch(showAlertForError(error));

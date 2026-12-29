@@ -6,6 +6,13 @@ require_relative '../../lib/mastodon/worker_batch_middleware'
 Sidekiq.configure_server do |config|
   config.redis = REDIS_CONFIGURATION.sidekiq
 
+  # A dedicated capsule shares the Ruby process but never runs two media jobs
+  # concurrently. Interactive downloads have strict priority over backfill.
+  config.capsule('media') do |capsule|
+    capsule.concurrency = 1
+    capsule.queues = %w(media media_recovery)
+  end
+
   # This is used in Kubernetes setups, to signal that the Sidekiq process has started and will begin processing jobs
   # This comes from https://github.com/sidekiq/sidekiq/wiki/Kubernetes#sidekiq
   ready_filename = ENV.fetch('MASTODON_SIDEKIQ_READY_FILENAME', nil)

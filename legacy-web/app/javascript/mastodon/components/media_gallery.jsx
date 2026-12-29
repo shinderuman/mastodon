@@ -339,12 +339,17 @@ class MediaGallery extends PureComponent {
     retryVersions: new Map(),
   };
 
+  retryTimers = new Map();
+  retryAttempts = new Map();
+
   componentDidMount () {
     window.addEventListener('resize', this.handleResize, { passive: true });
   }
 
   componentWillUnmount () {
     window.removeEventListener('resize', this.handleResize);
+    this.retryTimers.forEach(clearTimeout);
+    this.retryTimers.clear();
   }
 
   componentDidUpdate (prevProps) {
@@ -378,6 +383,9 @@ class MediaGallery extends PureComponent {
   };
 
   handleMediaLoad = id => {
+    clearTimeout(this.retryTimers.get(id));
+    this.retryTimers.delete(id);
+    this.retryAttempts.delete(id);
     this.setState(({ failedMediaIds }) => {
       if (!failedMediaIds.has(id)) return null;
 
@@ -391,6 +399,21 @@ class MediaGallery extends PureComponent {
     this.setState(({ failedMediaIds }) => failedMediaIds.has(id) ? null : {
       failedMediaIds: new Set([...failedMediaIds, id]),
     });
+    const attachment = this.props.media.find(item => item.get('id') === id);
+    const url = attachment?.get('preview_url');
+    if (!url || this.retryTimers.has(id)) return;
+    const parsed = new URL(url, window.location.href);
+    // A local media proxy may be waiting for the background conversion.
+    // Never retry third-party URLs or keep retrying indefinitely.
+    if (parsed.origin !== window.location.origin || !/^\/(?:media_proxy\/|api\/web\/tag_timelines\/[^/]+\/media\/)/.test(parsed.pathname)) return;
+    const attempt = this.retryAttempts.get(id) ?? 0;
+    const delay = [5000, 15000, 30000][attempt];
+    if (!delay) return;
+    this.retryAttempts.set(id, attempt + 1);
+    this.retryTimers.set(id, setTimeout(() => {
+      this.retryTimers.delete(id);
+      this.handleMediaRetry([id]);
+    }, delay));
   };
 
   handleMediaRetry = ids => {

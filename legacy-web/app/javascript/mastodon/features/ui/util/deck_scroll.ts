@@ -3,7 +3,7 @@ import type { Collection } from 'immutable';
 import type { RootState } from 'mastodon/store';
 import { useAppSelector } from 'mastodon/store';
 
-import { useDeckColumn, useDeckSplitView } from './deck_context';
+import { useDeckColumn } from './deck_context';
 
 export const deckScrollScope = (lane: number | null) =>
   lane === null ? 'source' : `split:${lane}`;
@@ -11,20 +11,25 @@ export const deckScrollScope = (lane: number | null) =>
 export const selectDeckFollowNewPosts = (
   state: RootState,
   uuid: string | undefined,
-  lane: number | null,
-) =>
-  (state.settings as Collection<string, unknown>).getIn([
+) => {
+  const value = (state.settings as Collection<string, unknown>).getIn([
     'deckFollowNewPosts',
     uuid,
-    deckScrollScope(lane),
-  ]) !== false;
+  ]);
+  if (typeof value === 'boolean') return value;
+  // Settings saved by the first version were stored per lane. Preserve an
+  // explicit opt-out when migrating a split group to one common setting.
+  return !(
+    value &&
+    typeof value === 'object' &&
+    'some' in value &&
+    (value as Collection<string, unknown>).some((setting) => setting === false)
+  );
+};
 
 export const useDeckFollowNewPosts = () => {
   const deck = useDeckColumn();
-  const lane = useDeckSplitView();
-  return useAppSelector((state) =>
-    selectDeckFollowNewPosts(state, deck?.uuid, lane),
-  );
+  return useAppSelector((state) => selectDeckFollowNewPosts(state, deck?.uuid));
 };
 
 export interface ScrollAnchor {

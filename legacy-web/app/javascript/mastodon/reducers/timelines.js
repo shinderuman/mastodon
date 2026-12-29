@@ -36,6 +36,7 @@ const initialTimeline = ImmutableMap({
   unread: 0,
   online: false,
   top: true,
+  retainItems: false,
   isLoading: false,
   hasMore: true,
   /** @type {ImmutableList<string>} */
@@ -112,6 +113,7 @@ const expandNormalizedTimeline = (state, timeline, statuses, next, isPartial, is
 
 const updateTimeline = (state, timeline, status, usePendingItems) => {
   const top = state.getIn([timeline, 'top']);
+  const retainItems = state.getIn([timeline, 'retainItems']);
 
   if (usePendingItems || !state.getIn([timeline, 'pendingItems']).isEmpty()) {
     if (state.getIn([timeline, 'pendingItems'], ImmutableList()).includes(status.get('id')) || state.getIn([timeline, 'items'], ImmutableList()).includes(status.get('id'))) {
@@ -133,10 +135,10 @@ const updateTimeline = (state, timeline, status, usePendingItems) => {
   const isExpandedHashtag = timeline === expandedHashtagKey || timeline === `${expandedHashtagKey}:local` || timeline.startsWith(`${expandedHashtagKey}:private:`) || timeline.startsWith(`${expandedHashtagKey}:local:private:`);
   const retentionLimit = isExpandedHashtag ? expandedHashtagTimeline.retentionLimit : 40;
   const retainedAfterTrim = isExpandedHashtag ? expandedHashtagTimeline.retainedAfterTrim : 20;
-  const retainedIds = top && ids.size > retentionLimit ? ids.take(retainedAfterTrim) : ids;
+  const retainedIds = top && !retainItems && ids.size > retentionLimit ? ids.take(retainedAfterTrim) : ids;
 
   return state.update(timeline, initialTimeline, map => map.withMutations(mMap => {
-    if (!top) mMap.set('unread', unread + 1);
+    if (!top || retainItems) mMap.set('unread', unread + 1);
     mMap.set('items', retainedIds.unshift(status.get('id')));
   }));
 };
@@ -186,10 +188,10 @@ const filterTimeline = (timeline, state, relationship, statuses) => {
   return state.updateIn([timeline, 'items'], ImmutableList(), helper).updateIn([timeline, 'pendingItems'], ImmutableList(), helper);
 };
 
-const updateTop = (state, timeline, top) => {
+const updateTop = (state, timeline, top, retainItems = false) => {
   return state.update(timeline, initialTimeline, map => map.withMutations(mMap => {
     if (top) mMap.set('unread', mMap.get('pendingItems').size);
-    mMap.set('top', top);
+    mMap.set('top', top).set('retainItems', retainItems);
   }));
 };
 
@@ -221,7 +223,7 @@ export default function timelines(state = initialState, action) {
   case TIMELINE_CLEAR:
     return clearTimeline(state, action.timeline);
   case TIMELINE_SCROLL_TOP:
-    return updateTop(state, action.timeline, action.top);
+    return updateTop(state, action.timeline, action.top, action.retainItems);
   case TIMELINE_CONNECT:
     return state.update(action.timeline, initialTimeline, map => reconnectTimeline(map, action.usePendingItems));
   case TIMELINE_MARK_AS_PARTIAL:

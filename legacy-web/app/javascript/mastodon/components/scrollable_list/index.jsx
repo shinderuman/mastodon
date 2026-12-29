@@ -109,7 +109,7 @@ class ScrollableList extends PureComponent {
   handleScroll = throttle(() => {
     if (this.node) {
       if (this.restorePosition) {
-        this.props.onScroll?.();
+        this.props.onScroll?.(!this.props.followNewPosts);
         return;
       }
       this.savePosition();
@@ -122,10 +122,11 @@ class ScrollableList extends PureComponent {
         this.props.onLoadMore();
       }
 
-      if (this.props.followNewPosts && scrollTop < 100 && this.props.onScrollToTop) {
-        this.props.onScrollToTop();
+      const atTop = this.props.followNewPosts ? scrollTop < 100 : scrollTop <= 1;
+      if (atTop && this.props.onScrollToTop) {
+        this.props.onScrollToTop(!this.props.followNewPosts);
       } else if (this.props.onScroll) {
-        this.props.onScroll();
+        this.props.onScroll(!this.props.followNewPosts);
       }
 
       if (!this.lastScrollWasSynthetic) {

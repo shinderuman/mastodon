@@ -98,6 +98,12 @@ const DeckColumn: React.FC<{
   targets: DeckSplitTarget[];
 }> = ({ column, columnIndex, split, targets }) => {
   const [scrollPositions] = useState(() => new Map<string, boolean>());
+  const [scrollPositionVersion, setScrollPositionVersion] = useState(0);
+  const [pendingUnread, setPendingUnread] = useState(false);
+  const scrollPositionsChanged = useCallback(
+    () => setScrollPositionVersion((version) => version + 1),
+    [],
+  );
   const context = useMemo(
     () => ({
       uuid: column.uuid,
@@ -107,6 +113,10 @@ const DeckColumn: React.FC<{
       count: split?.count ?? 0,
       targets,
       scrollPositions,
+      scrollPositionsChanged,
+      pendingUnread,
+      setPendingUnread,
+      scrollPositionVersion,
     }),
     [
       column.uuid,
@@ -115,6 +125,9 @@ const DeckColumn: React.FC<{
       split,
       targets,
       scrollPositions,
+      scrollPositionsChanged,
+      pendingUnread,
+      scrollPositionVersion,
     ],
   );
 
