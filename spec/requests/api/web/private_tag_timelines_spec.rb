@@ -27,6 +27,16 @@ RSpec.describe 'Private tag timelines' do
     expect(response).to have_http_status(404)
   end
 
+  it 'keeps pagination headers bounded when numerous tags are selected' do
+    sign_in owner
+    long_tags = Array.new(15) { |index| "#{'あ' * 100}#{index}" }
+    get path, params: { include_unlisted: true, include_followers: true, any: long_tags, none: long_tags, limit: 1 }
+
+    expect(response).to have_http_status(200)
+    expect(response.headers.fetch('Link').bytesize).to be < 1024
+    expect(response.headers['Link']).to include('include_unlisted=true', 'include_followers=true')
+  end
+
   it 'only extends the owner session timeline with the configured follow account' do
     sign_in owner
     get path, params: { include_unlisted: true, include_followers: true }

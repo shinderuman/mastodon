@@ -64,10 +64,6 @@ class Api::Web::PrivateTagTimelinesController < Api::V1::Timelines::TagControlle
     data
   end
 
-  def permitted_params
-    super.merge(params.permit(any: [], all: [], none: []))
-  end
-
   def next_path
     api_web_private_tag_timeline_url(params[:column_uuid], params[:id], next_path_params)
   end
