@@ -47,6 +47,21 @@ RSpec.describe TagDiscoveryScanService do
     expect(config.accounts_for_following.pluck(:acct)).to eq(['artist@neko.blue'])
   end
 
+  it 'uses individual searches on a Misskey server with a silent empty OR result' do
+    source.update!(kind: 'misskey', host: 'neko.blue')
+    misskey = instance_double(TagDiscoveryEndpoint, kind: 'misskey', host: source.host)
+    allow(TagDiscoveryEndpoint).to receive(:new).with(source.host, kind: 'misskey').and_return(misskey)
+    note = { 'id' => 'abcd', 'visibility' => 'public', 'user' => { 'username' => 'artist', 'host' => nil }, 'tags' => %w(aiイラスト aiart), 'files' => [{ 'type' => 'image/png' }] }
+    allow(misskey).to receive(:posts).with([%w(aiイラスト aiart)], cursor: nil, only_media: true, limit: 100).and_return([])
+    allow(misskey).to receive(:posts).with('aiイラスト', cursor: nil, only_media: true, limit: 40).and_return([note])
+
+    described_class.new.call(config)
+
+    expect(source.reload.cursors['mode']).to eq('individual')
+    expect(source.cursors['tags']).to eq('aiイラスト' => 'abcd')
+    expect(config.accounts_for_following.pluck(:acct)).to eq(['artist@neko.blue'])
+  end
+
   def post(id, acct, content, tags: %w(aiイラスト aiart), media: 'image', visibility: 'public')
     { 'id' => id, 'account' => { 'acct' => acct }, 'content' => content, 'tags' => tags.map { |tag| { 'name' => tag } }, 'media_attachments' => [{ 'type' => media }], 'visibility' => visibility }
   end
