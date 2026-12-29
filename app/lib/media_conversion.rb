@@ -28,17 +28,22 @@ module MediaConversion
       binary = Rails.configuration.x.ffmpeg_binary
 
       if RUBY_PLATFORM.include?('linux')
-        # Bound encoder runtime and address space independently of the Rails
-        # process. The limit is configurable for hosts with larger videos.
+        # The encoder has a resident-memory budget and a separate address-space
+        # ceiling. Shared codec mappings alone must not reject valid 4K videos.
         parameters.merge!(media_binary: binary,
+                          media_wrapper: Rails.root.join('bin', 'ffmpeg-limited').to_s,
                           media_timeout: [ENV.fetch('MEDIA_FFMPEG_TIMEOUT', '600').to_i, 1].max,
-                          media_memory: [ENV.fetch('MEDIA_FFMPEG_MEMORY_LIMIT', '805306368').to_i, 1].max)
-        command = Terrapin::CommandLine.new('timeout', "--signal=TERM --kill-after=10s :media_timeout nice -n 10 prlimit --as=:media_memory -- :media_binary #{options}", logger: Paperclip.logger)
+                          media_rss: [ENV.fetch('MEDIA_FFMPEG_RSS_LIMIT_KIB', '524288').to_i, 1].max,
+                          media_memory: [ENV.fetch('MEDIA_FFMPEG_MEMORY_LIMIT', '1610612736').to_i, 1].max)
+        command = Terrapin::CommandLine.new('timeout', "--signal=TERM --kill-after=10s :media_timeout :media_wrapper :media_rss :media_memory :media_binary #{options}", logger: Paperclip.logger)
       else
         command = Terrapin::CommandLine.new(binary, options, logger: Paperclip.logger)
       end
 
       command.run(parameters)
     end
+  rescue Terrapin::ExitStatusError => e
+    Rails.logger.warn("FFmpeg conversion failed: #{e.message.lines.last(4).join.strip}")
+    raise
   end
 end
