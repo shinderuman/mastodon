@@ -26,6 +26,10 @@ const names = defineMessages({
     id: 'deck.rules.show_gallery',
     defaultMessage: 'Always show gallery media',
   },
+  showAllAttachments: {
+    id: 'deck.rules.show_all_attachments',
+    defaultMessage: 'Always show all attachments',
+  },
   stackImages: {
     id: 'deck.rules.stack_images',
     defaultMessage: 'Stack images vertically',
@@ -68,6 +72,7 @@ const displayRules = [
   'expandContentWarnings',
   'hidePostText',
   'showGallery',
+  'showAllAttachments',
   'stackImages',
   'keepPostsRendered',
 ] as const;

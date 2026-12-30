@@ -14,6 +14,7 @@ export const deckRuleTypes = [
   ...imageTimelineRuleTypes,
   'hideHashtagBar',
   'hideActionBar',
+  'showAllAttachments',
 ] as const;
 
 export type DeckRuleType = (typeof deckRuleTypes)[number];
@@ -27,6 +28,7 @@ export interface DeckRule {
 export interface DeckPostDisplay {
   expandContentWarnings?: boolean;
   showGallery?: boolean;
+  showAllAttachments?: boolean;
   stackImages?: boolean;
   keepPostsRendered?: boolean;
   hidePostText?: boolean;
@@ -152,6 +154,9 @@ const ruleHandlers: Record<DeckRuleType, RuleHandler> = {
   },
   showGallery: (_, __, presentation) => {
     presentation.showGallery = true;
+  },
+  showAllAttachments: (_, __, presentation) => {
+    presentation.showAllAttachments = true;
   },
   stackImages: (_, __, presentation) => {
     presentation.stackImages = true;

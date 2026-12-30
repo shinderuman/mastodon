@@ -35,6 +35,8 @@ const retryUrl = (url, version) => {
   return parsed.href;
 };
 
+const DEFAULT_VISIBLE_ATTACHMENTS = 4;
+
 function HideAttachmentButton({ mediaId, number, onChange }) {
   const intl = useIntl();
   const label = intl.formatMessage({ id: 'media_gallery.hide_attachment', defaultMessage: 'Hide attachment {number}' }, { number });
@@ -334,6 +336,7 @@ class MediaGallery extends PureComponent {
 
   state = {
     visible: this.props.visible !== undefined ? this.props.visible : (displayMedia !== 'hide_all' && !this.props.sensitive || displayMedia === 'show_all'),
+    expanded: false,
     width: this.props.defaultWidth,
     failedMediaIds: new Set(),
     retryVersions: new Map(),
@@ -349,6 +352,9 @@ class MediaGallery extends PureComponent {
 
   componentDidUpdate (prevProps) {
     const attachmentsChanged = !is(prevProps.media.map(media => media.get('id')), this.props.media.map(media => media.get('id')));
+    if (prevProps.statusId !== this.props.statusId && this.state.expanded) {
+      this.setState({ expanded: false });
+    }
     if ((attachmentsChanged || prevProps.sensitive !== this.props.sensitive) && this.props.visible === undefined) {
       this.setState({ visible: displayMedia !== 'hide_all' && !this.props.sensitive || displayMedia === 'show_all' });
     } else if (!is(prevProps.visible, this.props.visible) && this.props.visible !== undefined) {
@@ -375,6 +381,11 @@ class MediaGallery extends PureComponent {
   handleClick = (index) => {
     const media = getVisibleMedia(this.props.media, this.props.hiddenMediaIds);
     this.props.onOpenMedia?.(media, index, this.props.lang);
+  };
+
+  handleToggleExpanded = event => {
+    event.stopPropagation();
+    this.setState(({ expanded }) => ({ expanded: !expanded }));
   };
 
   handleMediaLoad = id => {
@@ -429,11 +440,13 @@ class MediaGallery extends PureComponent {
 
   render () {
     const { media: allMedia, lang, sensitive, defaultWidth, autoplay, matchedFilters, hideButton, hideBadges, statusId, hiddenMediaIds, onChangeAttachmentVisibility } = this.props;
-    const media = getVisibleMedia(allMedia, hiddenMediaIds);
+    const visibleMedia = getVisibleMedia(allMedia, hiddenMediaIds);
     const hiddenAttachments = allMedia.map((attachment, index) => ({ id: attachment.get('id'), number: index + 1 })).filter(({ id }) => hiddenMediaIds.includes(id));
     const hiddenControls = onChangeAttachmentVisibility && hiddenAttachments.size > 0 ? <HiddenMediaControls attachments={hiddenAttachments} onChange={onChangeAttachmentVisibility} /> : null;
-    if (media.isEmpty()) return hiddenControls;
-    const { showGallery: expandMedia, stackImages } = this.context;
+    if (visibleMedia.isEmpty()) return hiddenControls;
+    const { showGallery: expandMedia, stackImages, showAllAttachments } = this.context;
+    const canCollapse = !showAllAttachments && visibleMedia.size > DEFAULT_VISIBLE_ATTACHMENTS;
+    const media = canCollapse && !this.state.expanded ? visibleMedia.take(DEFAULT_VISIBLE_ATTACHMENTS) : visibleMedia;
     const visible = expandMedia || this.state.visible;
     const width = this.state.width || defaultWidth;
 
@@ -481,6 +494,15 @@ class MediaGallery extends PureComponent {
           )}
           {size <= 4 && <div />}
         </div>
+        {canCollapse && (
+          <button type='button' className='media-gallery__expand-control' aria-expanded={this.state.expanded} onClick={this.handleToggleExpanded}>
+            {this.state.expanded ? (
+              <FormattedMessage id='media_gallery.collapse_attachments' defaultMessage='Show fewer attachments' />
+            ) : (
+              <FormattedMessage id='media_gallery.expand_attachments' defaultMessage='Show {count, plural, one {# more attachment} other {# more attachments}}' values={{ count: visibleMedia.size - DEFAULT_VISIBLE_ATTACHMENTS }} />
+            )}
+          </button>
+        )}
         {hiddenControls}
       </>
     );

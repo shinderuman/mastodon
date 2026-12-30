@@ -83,6 +83,15 @@ describe('deck display rules', () => {
     );
   });
 
+  it('makes showing all attachments an independent opt-in display setting', () => {
+    expect(evaluateDeckRules(imageTimelineRules(), post)).not.toHaveProperty(
+      'showAllAttachments',
+    );
+    expect(
+      evaluateDeckRules([defaultDeckRule('showAllAttachments')], post),
+    ).toEqual({ showAllAttachments: true });
+  });
+
   it('enables and disables the author-and-images settings together, preserving unrelated rules', () => {
     const existing = [
       defaultDeckRule('stackImages'),
