@@ -8,6 +8,8 @@ import ImmutablePropTypes from 'react-immutable-proptypes';
 import Overlay from 'react-overlays/Overlay';
 import Textarea from 'react-textarea-autosize';
 
+import { focusPreservingDeckPosition } from 'mastodon/scroll';
+
 import AutosuggestAccountContainer from '../features/compose/containers/autosuggest_account_container';
 
 import { AutosuggestEmoji } from './autosuggest_emoji';
@@ -124,7 +126,7 @@ const AutosuggestTextarea = forwardRef(({
     const suggestion = suggestions.get(e.currentTarget.getAttribute('data-index'));
     e.preventDefault();
     onSuggestionSelected(tokenStartRef.current, lastTokenRef.current, suggestion);
-    textareaRef.current?.focus();
+    focusPreservingDeckPosition(textareaRef.current);
   }, [suggestions, onSuggestionSelected, textareaRef]);
 
   const handlePaste = useCallback((e) => {
@@ -148,7 +150,7 @@ const AutosuggestTextarea = forwardRef(({
   useEffect(() => {
     if (lang && textareaRef.current && textareaRef.current === document.activeElement) {
       textareaRef.current.blur();
-      textareaRef.current.focus();
+      focusPreservingDeckPosition(textareaRef.current);
     }
   }, [lang]);
 

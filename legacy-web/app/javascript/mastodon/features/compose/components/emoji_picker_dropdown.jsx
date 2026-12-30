@@ -10,6 +10,7 @@ import Overlay from 'react-overlays/Overlay';
 
 import MoodIcon from '@/material-icons/400-20px/mood.svg?react';
 import { IconButton } from 'mastodon/components/icon_button';
+import { focusPreservingDeckPosition } from 'mastodon/scroll';
 import { injectIntl } from '@/mastodon/components/intl';
 
 import { EmojiPicker as EmojiPickerAsync } from '../../ui/util/async-components';
@@ -191,7 +192,7 @@ class EmojiPickerMenuImpl extends PureComponent {
       this.setState({ readyToFocus: true });
       if (this.node) {
         const element = this.node.querySelector('input[type="search"]');
-        if (element) element.focus();
+        focusPreservingDeckPosition(element);
       }
     });
   }

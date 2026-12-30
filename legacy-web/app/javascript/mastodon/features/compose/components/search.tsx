@@ -32,6 +32,7 @@ import { Icon } from 'mastodon/components/icon';
 import { useIdentity } from 'mastodon/identity_context';
 import { domain, searchEnabled } from 'mastodon/initial_state';
 import type { RecentSearch, SearchType } from 'mastodon/models/search';
+import { focusPreservingDeckPosition } from 'mastodon/scroll';
 import { useAppSelector, useAppDispatch } from 'mastodon/store';
 import { HASHTAG_REGEX } from 'mastodon/utils/hashtags';
 
@@ -93,7 +94,7 @@ interface SearchOption {
 export const Search: React.FC<{
   singleColumn: boolean;
   initialValue?: string;
-}> = ({ singleColumn, initialValue }) => {
+}> = ({ initialValue }) => {
   const intl = useIntl();
   const recent = useAppSelector((state) => state.search.recent);
   const { signedIn } = useIdentity();
@@ -444,7 +445,7 @@ export const Search: React.FC<{
       switch (e.key) {
         case 'Escape':
           e.preventDefault();
-          searchInputRef.current?.focus();
+          focusPreservingDeckPosition(searchInputRef.current);
           setExpanded(false);
 
           break;
@@ -499,18 +500,7 @@ export const Search: React.FC<{
   const handleInputFocus = useCallback(() => {
     setExpanded(true);
     setSelectedOption(-1);
-
-    if (searchInputRef.current && !singleColumn) {
-      const { left, right } = searchInputRef.current.getBoundingClientRect();
-
-      if (
-        left < 0 ||
-        right > (window.innerWidth || document.documentElement.clientWidth)
-      ) {
-        searchInputRef.current.scrollIntoView();
-      }
-    }
-  }, [setExpanded, setSelectedOption, singleColumn]);
+  }, [setExpanded, setSelectedOption]);
 
   const handleInputBlur = useCallback(() => {
     setSelectedOption(-1);

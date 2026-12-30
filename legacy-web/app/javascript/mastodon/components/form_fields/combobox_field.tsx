@@ -22,6 +22,7 @@ import SearchIcon from '@/material-icons/400-24px/search.svg?react';
 import { matchWidth } from 'mastodon/components/dropdown/utils';
 import { IconButton } from 'mastodon/components/icon_button';
 import { useOnClickOutside } from 'mastodon/hooks/useOnClickOutside';
+import { focusPreservingDeckPosition } from 'mastodon/scroll';
 
 import { LoadingIndicator } from '../loading_indicator';
 
@@ -275,7 +276,7 @@ const ComboboxWithRef = <Item extends ComboboxItem, GroupKey extends string>(
 
   const openMenu = useCallback(() => {
     setShouldMenuOpen(true);
-    inputRef.current?.focus();
+    focusPreservingDeckPosition(inputRef.current);
   }, []);
 
   const closeMenu = useCallback(() => {
@@ -353,7 +354,7 @@ const ComboboxWithRef = <Item extends ComboboxItem, GroupKey extends string>(
           }
         }
       }
-      inputRef.current?.focus();
+      focusPreservingDeckPosition(inputRef.current);
     },
     [closeMenu, closeOnSelect, getIsItemDisabled, flatItems, onSelectItem],
   );

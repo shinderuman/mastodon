@@ -28,7 +28,7 @@ import { Column } from 'mastodon/components/column';
 import { ColumnHeader } from 'mastodon/components/column_header';
 import { Icon } from 'mastodon/components/icon';
 import { useDeckBlur } from 'mastodon/features/ui/util/deck_context';
-import { mascot, reduceMotion } from 'mastodon/initial_state';
+import { mascot } from 'mastodon/initial_state';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { messages as navbarMessages } from '../ui/components/navigation_bar';
@@ -123,13 +123,6 @@ const Compose: React.FC<{ multiColumn: boolean }> = ({ multiColumn }) => {
     [dispatch],
   );
 
-  const scrollNavbarIntoView = useCallback(() => {
-    const navbar = document.querySelector('.navigation-panel');
-    navbar?.scrollIntoView({
-      behavior: reduceMotion ? 'auto' : 'smooth',
-    });
-  }, []);
-
   if (multiColumn) {
     return (
       <div className='drawer'>
@@ -142,7 +135,6 @@ const Compose: React.FC<{ multiColumn: boolean }> = ({ multiColumn }) => {
             className='drawer__tab'
             title={intl.formatMessage(navbarMessages.menu)}
             aria-label={intl.formatMessage(navbarMessages.menu)}
-            onClick={scrollNavbarIntoView}
           >
             <Icon id='bars' icon={MenuIcon} />
           </Link>

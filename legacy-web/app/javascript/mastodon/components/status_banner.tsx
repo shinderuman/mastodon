@@ -3,6 +3,8 @@ import { useCallback, useRef, useId } from 'react';
 
 import { FormattedMessage } from 'react-intl';
 
+import { focusPreservingDeckPosition } from 'mastodon/scroll';
+
 import { AnimateEmojiProvider } from './emoji/context';
 
 export enum BannerVariant {
@@ -30,7 +32,7 @@ export const StatusBanner: React.FC<{
       !buttonRef.current.contains(e.target as Node)
     ) {
       buttonRef.current.click();
-      buttonRef.current.focus();
+      focusPreservingDeckPosition(buttonRef.current);
     }
   }, []);
 

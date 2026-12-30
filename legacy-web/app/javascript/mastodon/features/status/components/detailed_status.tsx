@@ -34,6 +34,7 @@ import scheduleIdleTask from 'mastodon/features/ui/util/schedule_idle_task';
 import { Video } from 'mastodon/features/video';
 import { useIdentity } from 'mastodon/identity_context';
 import type { CollectionAttachment } from 'mastodon/models/status';
+import { preserveDeckHorizontalScroll } from 'mastodon/scroll';
 import { compareUrls } from 'mastodon/utils/compare_urls';
 
 import Card from './card';
@@ -136,7 +137,10 @@ export const DetailedStatus: React.FC<{
   const previousAncestors = useRef(-1);
   useEffect(() => {
     if (nodeRef.current && previousAncestors.current < ancestors) {
-      nodeRef.current.scrollIntoView(true);
+      const node = nodeRef.current;
+      preserveDeckHorizontalScroll(node, () => {
+        node.scrollIntoView(true);
+      });
 
       // In the single-column interface, `scrollIntoView` will put the post behind the header, so compensate for that.
       if (!multiColumn) {

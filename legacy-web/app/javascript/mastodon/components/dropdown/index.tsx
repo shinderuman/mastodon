@@ -9,6 +9,7 @@ import classNames from 'classnames';
 import Overlay from 'react-overlays/Overlay';
 
 import UnfoldMoreIcon from '@/material-icons/400-24px/unfold_more.svg?react';
+import { focusPreservingDeckPosition } from 'mastodon/scroll';
 
 import type { SelectItem } from '../dropdown_selector';
 import { DropdownSelector } from '../dropdown_selector';
@@ -52,7 +53,7 @@ export const Dropdown: FC<
   const handleToggle = useCallback(() => {
     if (!disabled) {
       setOpen((prevOpen) => {
-        buttonRef.current?.focus();
+        focusPreservingDeckPosition(buttonRef.current);
         return !prevOpen;
       });
     }
@@ -60,7 +61,7 @@ export const Dropdown: FC<
 
   const handleClose = useCallback(() => {
     setOpen(false);
-    buttonRef.current?.focus();
+    focusPreservingDeckPosition(buttonRef.current);
   }, []);
 
   const currentText = useMemo(

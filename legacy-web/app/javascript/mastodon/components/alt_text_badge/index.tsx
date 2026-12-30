@@ -12,6 +12,7 @@ import Overlay from 'react-overlays/Overlay';
 
 import CloseIcon from '@/material-icons/400-24px/close.svg?react';
 import { useSelectableClick } from 'mastodon/hooks/useSelectableClick';
+import { focusPreservingDeckPosition } from 'mastodon/scroll';
 
 import { IconButton } from '../icon_button';
 
@@ -35,13 +36,13 @@ export const AltTextBadge: React.FC<{
   const handleClick = useCallback(() => {
     setOpen((v) => !v);
     setTimeout(() => {
-      popoverRef.current?.focus();
+      focusPreservingDeckPosition(popoverRef.current);
     }, 0);
   }, [setOpen]);
 
   const handleClose = useCallback(() => {
     setOpen(false);
-    buttonRef.current?.focus();
+    focusPreservingDeckPosition(buttonRef.current);
   }, [setOpen]);
 
   const [handleMouseDown, handleMouseUp] = useSelectableClick(handleClose);

@@ -7,6 +7,8 @@ import ImmutablePureComponent from 'react-immutable-pure-component';
 
 import Overlay from 'react-overlays/Overlay';
 
+import { focusPreservingDeckPosition } from 'mastodon/scroll';
+
 import AutosuggestAccountContainer from '../features/compose/containers/autosuggest_account_container';
 
 import { AutosuggestEmoji } from './autosuggest_emoji';
@@ -133,7 +135,7 @@ export default class AutosuggestInput extends ImmutablePureComponent {
     const suggestion = this.props.suggestions.get(e.currentTarget.getAttribute('data-index'));
     e.preventDefault();
     this.props.onSuggestionSelected(this.state.tokenStart, this.state.lastToken, suggestion);
-    this.input.focus();
+    focusPreservingDeckPosition(this.input);
   };
 
   componentDidUpdate (prevProps) {

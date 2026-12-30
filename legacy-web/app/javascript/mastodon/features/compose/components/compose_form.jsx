@@ -11,6 +11,7 @@ import ImmutablePureComponent from 'react-immutable-pure-component';
 import { length } from 'stringz';
 
 import { missingAltTextModal } from 'mastodon/initial_state';
+import { focusPreservingDeckPosition } from 'mastodon/scroll';
 
 import AutosuggestInput from 'mastodon/components/autosuggest_input';
 import AutosuggestTextarea from 'mastodon/components/autosuggest_textarea';
@@ -174,15 +175,6 @@ class ComposeForm extends ImmutablePureComponent {
     this.props.onChangeSpoilerText(e.target.value);
   };
 
-  handleFocus = () => {
-    if (this.composeForm && !this.props.singleColumn) {
-      const { left, right } = this.composeForm.getBoundingClientRect();
-      if (left < 0 || right > (window.innerWidth || document.documentElement.clientWidth)) {
-        this.composeForm.scrollIntoView();
-      }
-    }
-  };
-
   componentDidMount () {
     this._updateFocusAndSelection({ });
   }
@@ -220,27 +212,23 @@ class ComposeForm extends ImmutablePureComponent {
       // described in https://github.com/WICG/inert#performance-and-gotchas
       Promise.resolve().then(() => {
         this.textareaRef.current.setSelectionRange(selectionStart, selectionEnd);
-        this.textareaRef.current.focus();
+        focusPreservingDeckPosition(this.textareaRef.current);
       }).catch(console.error);
     } else if(prevProps.isSubmitting && !this.props.isSubmitting) {
-      this.textareaRef.current.focus();
+      focusPreservingDeckPosition(this.textareaRef.current);
     } else if (this.props.spoiler !== prevProps.spoiler) {
       const mediaJustAdded = this.props.anyMedia && !prevProps.anyMedia;
 
       if (this.props.spoiler && !mediaJustAdded) {
-        this.spoilerText.input.focus();
+        focusPreservingDeckPosition(this.spoilerText.input);
       } else if (prevProps.spoiler) {
-        this.textareaRef.current.focus();
+        focusPreservingDeckPosition(this.textareaRef.current);
       }
     }
   };
 
   setSpoilerText = (c) => {
     this.spoilerText = c;
-  };
-
-  setRef = c => {
-    this.composeForm = c;
   };
 
   handleEmojiPick = (data) => {
@@ -268,7 +256,7 @@ class ComposeForm extends ImmutablePureComponent {
         {!withoutNavigation && <NavigationBar />}
         <Warning />
 
-        <div className='compose-form__highlightable' ref={this.setRef}>
+        <div className='compose-form__highlightable'>
           <EditIndicator />
 
           <div className='compose-form__dropdowns'>
@@ -309,7 +297,6 @@ class ComposeForm extends ImmutablePureComponent {
             value={this.props.text}
             onChange={this.handleChange}
             suggestions={this.props.suggestions}
-            onFocus={this.handleFocus}
             onKeyDown={this.handleKeyDownPost}
             onSuggestionsFetchRequested={this.onSuggestionsFetchRequested}
             onSuggestionsClearRequested={this.onSuggestionsClearRequested}

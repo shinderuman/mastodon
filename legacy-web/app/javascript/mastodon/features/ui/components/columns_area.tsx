@@ -14,6 +14,10 @@ import { useAppSelector } from '@/mastodon/store';
 import { Footer } from 'mastodon/features/custom_homepage/components/footer';
 import { Header } from 'mastodon/features/custom_homepage/components/header';
 import { CollapsibleNavigationPanel } from 'mastodon/features/navigation_panel';
+import {
+  preventDeckControlFocusScroll,
+  preserveDeckPositionOnClick,
+} from 'mastodon/scroll';
 
 import { useBreakpoint } from '../hooks/useBreakpoint';
 import {
@@ -101,7 +105,9 @@ const DeckColumn: React.FC<{
   const [scrollPositionVersion, setScrollPositionVersion] = useState(0);
   const [pendingUnread, setPendingUnread] = useState(false);
   const scrollPositionsChanged = useCallback(
-    () => setScrollPositionVersion((version) => version + 1),
+    () => {
+      setScrollPositionVersion((version) => version + 1);
+    },
     [],
   );
   const context = useMemo(
@@ -331,6 +337,8 @@ export const ColumnsArea = forwardRef<
         className={classNames('columns-area', { unscrollable: isModalOpen })}
         ref={ref}
         tabIndex={isModalOpen ? undefined : 0}
+        onMouseDownCapture={preventDeckControlFocusScroll}
+        onClickCapture={preserveDeckPositionOnClick}
       >
         {slots.map((slot) => {
           switch (slot.kind) {

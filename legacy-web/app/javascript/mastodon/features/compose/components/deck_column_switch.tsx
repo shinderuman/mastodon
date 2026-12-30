@@ -18,6 +18,7 @@ import {
 } from 'mastodon/features/ui/util/deck_context';
 import { deckSwapTargets } from 'mastodon/features/ui/util/deck_layout';
 import type { DeckSwapTarget } from 'mastodon/features/ui/util/deck_layout';
+import { focusPreservingDeckPosition } from 'mastodon/scroll';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 const messages = defineMessages({
@@ -100,7 +101,7 @@ export const DeckColumnSwitch: React.FC = () => {
   const clearPair = !draft.first && !draft.second && !!swap;
   const close = useCallback(() => {
     setOpen(false);
-    settingsButton.current?.focus();
+    focusPreservingDeckPosition(settingsButton.current);
   }, []);
   const toggleSettings = useCallback(() => {
     if (open) {
@@ -151,7 +152,7 @@ export const DeckColumnSwitch: React.FC = () => {
 
   useEffect(() => {
     if (!open) return;
-    firstSelect.current?.focus();
+    focusPreservingDeckPosition(firstSelect.current);
     const onPointerDown = (event: PointerEvent) => {
       if (event.target instanceof Node && !ref.current?.contains(event.target))
         setOpen(false);

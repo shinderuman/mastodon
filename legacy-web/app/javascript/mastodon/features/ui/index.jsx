@@ -10,7 +10,6 @@ import { connect } from 'react-redux';
 
 import { debounce } from 'lodash';
 
-import { scrollRight } from '../../scroll';
 import { focusApp, unfocusApp, changeLayout } from 'mastodon/actions/app';
 import { synchronouslySubmitMarkers, submitMarkers, fetchMarkers } from 'mastodon/actions/markers';
 import { fetchNotifications } from 'mastodon/actions/notification_groups';
@@ -129,33 +128,11 @@ class SwitchingColumnsArea extends PureComponent {
   }
 
   componentDidUpdate (prevProps) {
-    if (![this.props.location.pathname, '/'].includes(prevProps.location.pathname)) {
-      this.handleChildrenContentChange();
-    }
-
     if (prevProps.singleColumn !== this.props.singleColumn) {
       document.body.classList.toggle('layout-single-column', this.props.singleColumn);
       document.body.classList.toggle('layout-multiple-columns', !this.props.singleColumn);
     }
   }
-
-  handleChildrenContentChange() {
-    const {preventMultiColumnAutoScroll} = this.props.location.state ?? {};
-
-    if (!this.props.singleColumn && !preventMultiColumnAutoScroll) {
-      const isRtlLayout = document.getElementsByTagName('body')[0]
-        ?.classList.contains('rtl');
-      const modifier = isRtlLayout ? -1 : 1;
-
-      scrollRight(this.node, (this.node.scrollWidth - window.innerWidth) * modifier);
-    }
-  }
-
-  setRef = c => {
-    if (c) {
-      this.node = c;
-    }
-  };
 
   render () {
     const { children, singleColumn, forceOnboarding } = this.props;
@@ -185,7 +162,7 @@ class SwitchingColumnsArea extends PureComponent {
 
     return (
       <ColumnsContextProvider multiColumn={!singleColumn}>
-        <ColumnsArea ref={this.setRef} singleColumn={singleColumn} domain={domain} minimalShell={!signedIn && landingPage === 'overview' && pathName.startsWith('/overview')}>
+        <ColumnsArea singleColumn={singleColumn} domain={domain} minimalShell={!signedIn && landingPage === 'overview' && pathName.startsWith('/overview')}>
           <WrappedSwitch>
             <Redirect from='/' to={{pathname: rootRedirect, state: {...this.props.location.state, focusTarget: false}}} exact />
 

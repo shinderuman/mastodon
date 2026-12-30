@@ -250,12 +250,7 @@ class Status extends ImmutablePureComponent {
     const { dispatch, history } = this.props;
 
     const handleDeleteSuccess = () => {
-      history.push('/', {
-        // Preventing the default "scroll to right" on
-        // location change in advanced UI to avoid conflict
-        // with the composer being focused
-        preventMultiColumnAutoScroll: true
-      });
+      history.push('/');
     };
 
     if (!deleteModal) {
