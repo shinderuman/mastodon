@@ -37,6 +37,7 @@ import {
   initDomainBlockModal,
   unblockDomain,
 } from '../../actions/domain_blocks';
+import { initAddFilter } from '../../actions/filters';
 import {
   toggleFavourite,
   bookmark,
@@ -244,6 +245,10 @@ class Status extends ImmutablePureComponent {
     } else {
       this.props.dispatch(bookmark(status));
     }
+  };
+
+  handleAddFilter = (status) => {
+    this.props.dispatch(initAddFilter(status, { contextType: 'thread' }));
   };
 
   handleDeleteClick = (status, withRedraft = false) => {
@@ -614,6 +619,7 @@ class Status extends ImmutablePureComponent {
                   onFavourite={this.handleFavouriteClick}
                   onReblog={this.handleReblogClick}
                   onBookmark={this.handleBookmarkClick}
+                  onAddFilter={this.handleAddFilter}
                   onDelete={this.handleDeleteClick}
                   onRevokeQuote={this.handleRevokeQuoteClick}
                   onQuotePolicyChange={this.handleQuotePolicyChange}

@@ -7,6 +7,8 @@ class PrivateBlueskySyncWorker
 
   sidekiq_options queue: 'pull', retry: 0
 
+  DISCOVERY_RETRY_KEY = 'private_bluesky:discovery_retry'
+
   def perform(*legacy_arguments)
     return if legacy_arguments.present?
 
@@ -15,6 +17,17 @@ class PrivateBlueskySyncWorker
 
     with_redis_lock('private_bluesky:shared_sync', raise_on_failure: false) do
       next unless PrivateBlueskyApi.claim_feed_slot
+
+      if PrivateBlueskyFeed.discovery_enabled?(owner)
+        begin
+          next if discover(owner)
+        rescue Mastodon::UnexpectedResponseError, Mastodon::ValidationError, JSON::ParserError, KeyError, *Mastodon::HTTP_CONNECTION_ERRORS => e
+          with_redis { |redis| redis.set(DISCOVERY_RETRY_KEY, '1', ex: 60) }
+          Rails.logger.warn("Private Bluesky discovery: #{e.class}")
+          FeedApiErrorNotificationWorker.report('Bluesky 候補収集・プロフィール取得エラー', e, endpoint: 'https://public.api.bsky.app')
+          next
+        end
+      end
 
       sources = PrivateBlueskyFeed.sources(owner)
       backfill = with_redis { |redis| (redis.incr('private_bluesky:poll_sequence') % 4).zero? }
@@ -25,11 +38,35 @@ class PrivateBlueskySyncWorker
 
       begin
         PrivateBlueskySyncService.new.call(source, backfill: backfill)
-      rescue Mastodon::UnexpectedResponseError, Mastodon::ValidationError, *Mastodon::HTTP_CONNECTION_ERRORS => e
+      rescue Mastodon::UnexpectedResponseError, Mastodon::ValidationError, JSON::ParserError, KeyError, *Mastodon::HTTP_CONNECTION_ERRORS => e
         Rails.logger.warn("Private Bluesky sync #{source.id}: #{e.class}")
+        FeedApiErrorNotificationWorker.report("Bluesky 投稿取得エラー (#{source.handle})", e, endpoint: PrivateBlueskySyncService::API)
       ensure
         source.update!(backfill ? { last_backfilled_at: Time.current } : { last_polled_at: Time.current })
       end
     end
+  end
+
+  private
+
+  def discover(owner)
+    return false if with_redis { |redis| redis.exists?(DISCOVERY_RETRY_KEY) }
+
+    state = PrivateBlueskyDiscoveryState.find_or_create_by!(account: owner)
+    sequence = with_redis { |redis| redis.incr('private_bluesky:discovery_sequence') }
+    service = PrivateBlueskyDiscoveryService.new
+
+    if state.recent_due? && (state.recent_started_at.nil? || sequence.odd?)
+      service.call(state, recent: true)
+    elsif state.backfill_started_at.nil? || (!state.backfill_complete? && (sequence % 3).zero?)
+      service.call(state)
+    elsif state.last_profile_at.nil? || state.last_profile_at <= 2.minutes.ago
+      fetched = service.fetch_profiles(owner)
+      state.update!(last_profile_at: Time.current)
+      return fetched
+    else
+      return false
+    end
+    true
   end
 end

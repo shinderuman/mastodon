@@ -38,6 +38,15 @@ class TagDiscoveryConfig < ApplicationRecord
     end.uniq
   end
 
+  def self.post_tags(kind, entry)
+    values = kind == 'mastodon' ? Array(entry['tags']).filter_map { |tag| tag['name'] if tag.is_a?(Hash) } : entry['tags']
+    normalize_tags(values)
+  end
+
+  def self.matching_tags?(tags, conditions)
+    conditions && (tags & conditions[:any]).present? && (conditions[:all] - tags).empty? && (tags & conditions[:none]).empty?
+  end
+
   def column
     data = Web::Setting.find_by(user: owner.user)&.data
     Array(data&.fetch('columns', nil)).find { |entry| entry.is_a?(Hash) && entry['id'] == 'HASHTAG' && entry['uuid'] == column_uuid }
@@ -61,7 +70,11 @@ class TagDiscoveryConfig < ApplicationRecord
   end
 
   def runnable?
-    enabled? && self.class.authorized?(owner) && follow_account.local? && follow_account.user&.functional? && column.present?
+    enabled? && reviewable? && column.present?
+  end
+
+  def reviewable?
+    self.class.authorized?(owner) && follow_account.local? && follow_account.user&.functional?
   end
 
   def accounts_for_following

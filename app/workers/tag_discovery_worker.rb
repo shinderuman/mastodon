@@ -15,11 +15,6 @@ class TagDiscoveryWorker
       config.update!(next_run_at: config.interval_minutes.minutes.from_now)
       next unless config.runnable?
       TagDiscoveryScanService.new.call(config)
-      config.reload
-      # Serialize follow operations even when several tag columns use the same account.
-      with_redis_lock("tag_discovery_follow:#{config.follow_account_id}", raise_on_failure: false) do
-        TagDiscoveryFollowService.new.call(config)
-      end
     end
   end
 end

@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
 
 import { FormattedMessage, FormattedDate, FormattedTime } from 'react-intl';
 
 import { showAlertForError } from 'mastodon/actions/alerts';
 import api from 'mastodon/api';
+import { useAppHistory } from 'mastodon/components/router';
 import { useAppDispatch } from 'mastodon/store';
+
+import { DeckReviewContext } from '../util/deck_context';
 
 interface DiscoverySource {
   host: string;
@@ -21,6 +24,7 @@ interface DiscoveryConfig {
   tag_mode: 'column' | 'custom';
   custom_tags: string[];
   sources: DiscoverySource[];
+  review_pending_count: number;
 }
 
 interface DiscoveryRecord {
@@ -44,6 +48,8 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
   columnUuid,
 }) => {
   const dispatch = useAppDispatch();
+  const history = useAppHistory();
+  const openDeckReview = useContext(DeckReviewContext);
   const path = `/api/web/tag_discovery/${encodeURIComponent(columnUuid)}`;
   const [config, setConfig] = useState<DiscoveryConfig | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -83,6 +89,35 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
       controller.abort();
     };
   }, [loadConfig]);
+
+  useEffect(() => {
+    if (!config?.saved) return;
+    let cancelled = false;
+    const refreshCount = async () => {
+      try {
+        const { data } = await api().get<DiscoveryConfig>(path);
+        if (!cancelled)
+          setConfig((current) =>
+            current
+              ? { ...current, review_pending_count: data.review_pending_count }
+              : current,
+          );
+      } catch {
+        // Keep the last known count; the review screen loads its own data.
+      }
+    };
+    const unlisten = history.listen(() => {
+      void refreshCount();
+    });
+    const timer = window.setInterval(() => {
+      void refreshCount();
+    }, 60_000);
+    return () => {
+      cancelled = true;
+      unlisten();
+      window.clearInterval(timer);
+    };
+  }, [config?.saved, history, path]);
 
   const update = useCallback((changes: Partial<DiscoveryConfig>) => {
     setConfig((current) => (current ? { ...current, ...changes } : current));
@@ -311,6 +346,13 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
   const retryLoad = useCallback(() => {
     void loadConfig();
   }, [loadConfig]);
+  const openReview = useCallback(() => {
+    if (openDeckReview) openDeckReview({ columnUuid });
+    else
+      history.push(
+        `/tag_discovery/${encodeURIComponent(columnUuid)}/candidates`,
+      );
+  }, [columnUuid, history, openDeckReview]);
 
   if (!config)
     return loadingError ? (
@@ -336,7 +378,7 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
         />
         <FormattedMessage
           id='deck.discovery.enable'
-          defaultMessage='Enable auto-follow'
+          defaultMessage='Discover follow candidates'
         />
       </label>
       {config.enabled && (
@@ -476,7 +518,7 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
             />
             <FormattedMessage
               id='deck.discovery.only_media'
-              defaultMessage='Only posts with images'
+              defaultMessage='Only posts with images or OurtAI artwork links'
             />
           </label>
           <label className='deck-column-settings__check'>
@@ -514,6 +556,18 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
       </button>
       {config.saved && (
         <div className='deck-discovery-management'>
+          <button
+            type='button'
+            className='button private-bluesky-review-link'
+            disabled={dirty || busy}
+            onClick={openReview}
+          >
+            <FormattedMessage
+              id='deck.private_bluesky.review'
+              defaultMessage='Review follow candidates'
+            />
+            <span>{config.review_pending_count.toLocaleString()}</span>
+          </button>
           <div className='deck-discovery-input-row'>
             <button
               type='button'

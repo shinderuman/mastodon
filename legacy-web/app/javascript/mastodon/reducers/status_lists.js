@@ -34,7 +34,7 @@ import {
 import {
   PINNED_STATUSES_FETCH_SUCCESS,
 } from '../actions/pin_statuses';
-import { PRIVATE_BLUESKY_FETCH_REQUEST, PRIVATE_BLUESKY_FETCH_SUCCESS, PRIVATE_BLUESKY_FETCH_FAIL, PRIVATE_BLUESKY_SOURCES_UPDATE } from '../actions/private_bluesky';
+import { PRIVATE_BLUESKY_FETCH_REQUEST, PRIVATE_BLUESKY_FETCH_SUCCESS, PRIVATE_BLUESKY_FETCH_FAIL, PRIVATE_BLUESKY_SOURCES_UPDATE, PRIVATE_BLUESKY_POST_VISIBILITY_UPDATE } from '../actions/private_bluesky';
 import {
   TRENDS_STATUSES_FETCH_REQUEST,
   TRENDS_STATUSES_FETCH_SUCCESS,
@@ -49,6 +49,7 @@ const initialState = ImmutableMap({
     next: null,
     loaded: false,
     items: ImmutableOrderedSet(),
+    hiddenIds: ImmutableOrderedSet(),
   }),
   favourites: ImmutableMap({
     next: null,
@@ -114,6 +115,14 @@ export default function statusLists(state = initialState, action) {
   switch(action.type) {
   case PRIVATE_BLUESKY_SOURCES_UPDATE:
     return state.setIn(['privateBluesky', 'sources'], action.sources);
+  case PRIVATE_BLUESKY_POST_VISIBILITY_UPDATE:
+    return state.update('privateBluesky', list => {
+      const hiddenIds = list.get('hiddenIds', ImmutableOrderedSet());
+      return list.withMutations(map => {
+        map.set('hiddenIds', action.hidden ? hiddenIds.add(action.id) : hiddenIds.delete(action.id));
+        if (action.hidden) map.update('items', items => items.delete(action.id));
+      });
+    });
   case PRIVATE_BLUESKY_FETCH_REQUEST:
     return state.setIn(['privateBluesky', 'isLoading'], true);
   case PRIVATE_BLUESKY_FETCH_FAIL:
@@ -122,7 +131,8 @@ export default function statusLists(state = initialState, action) {
     return state.update('privateBluesky', list => {
       const ids = ImmutableOrderedSet(action.statuses.map(status => status.id));
       return list.withMutations(map => {
-        map.set('items', action.expand ? map.get('items').union(ids) : ids.union(map.get('items')));
+        const items = action.expand ? map.get('items').union(ids) : ids.union(map.get('items'));
+        map.set('items', items.subtract(map.get('hiddenIds', ImmutableOrderedSet())));
         if (action.expand || !map.get('loaded') || (!map.get('next') && map.get('items').size <= 80)) map.set('next', action.next);
         map.set('isLoading', false);
         map.set('loaded', true);

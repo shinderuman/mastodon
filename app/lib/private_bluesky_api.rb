@@ -14,19 +14,21 @@ module PrivateBlueskyApi
   end
 
   def claim_feed_slot
-    !cooling_down? && with_redis { |redis| redis.set(SLOT_KEY, '1', nx: true, ex: 60) }
+    !cooling_down? && with_redis { |redis| redis.set(SLOT_KEY, '1', nx: true, ex: 10) }
   end
 
   def get(uri)
-    raise Mastodon::ValidationError, 'Bluesky API is temporarily rate limited' if cooling_down?
+    FeedApiErrorNotificationWorker.with_request(:get, uri) do
+      raise Mastodon::ValidationError, 'Bluesky API is temporarily rate limited' if cooling_down?
 
-    Request.new(:get, uri.to_s).perform do |response|
-      if response.code == 429
-        apply_cooldown(response)
-      elsif response.code == 200
-        with_redis { |redis| redis.del(FAILURE_KEY) }
+      Request.new(:get, uri.to_s).perform do |response|
+        if response.code == 429
+          apply_cooldown(response)
+        elsif response.code == 200
+          with_redis { |redis| redis.del(FAILURE_KEY) }
+        end
+        yield response
       end
-      yield response
     end
   end
 

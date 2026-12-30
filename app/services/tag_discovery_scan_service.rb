@@ -2,17 +2,30 @@
 
 class TagDiscoveryScanService < BaseService
   def call(config)
-    @config = config
-    @conditions = config.tag_conditions
+    prepare(config)
     return unless @conditions && @conditions[:any].present?
 
-    @allowed_hosts = config.tag_discovery_sources.pluck(:host)
-    @language_cache = {}
-    @signature = Digest::SHA256.hexdigest([@conditions, config.only_media?, config.japanese_only?].to_json)
     config.tag_discovery_sources.find_each { |source| scan_source(source) }
   end
 
+  def capture_posts(config, source, posts)
+    prepare(config)
+    return unless @conditions&.dig(:any)&.present? && @allowed_hosts.include?(source.host)
+
+    endpoint = TagDiscoveryEndpoint.new(source.host, kind: source.kind)
+    posts.each { |entry| discover(endpoint, entry) }
+  end
+
   private
+
+  def prepare(config)
+    @config = config
+    @conditions = config.tag_conditions
+    @allowed_hosts = config.tag_discovery_sources.pluck(:host)
+    @language_cache = {}
+    # Older cursors were collected with attachment-only API filtering.
+    @signature = Digest::SHA256.hexdigest([@conditions, config.only_media?, config.japanese_only?, 'ourt_links'].to_json)
+  end
 
   def scan_source(source)
     endpoint = TagDiscoveryEndpoint.new(source.host, kind: source.kind)
@@ -28,24 +41,42 @@ class TagDiscoveryScanService < BaseService
     # Remember the fallback for this source and tag configuration.
     cursors = cursors.slice(*@conditions[:any])
     store_cursors(source, cursors, 'individual')
-    @conditions[:any].each do |tag|
-      posts = endpoint.posts(tag, cursor: cursors[tag], only_media: @config.only_media?, limit: TagDiscoveryEndpoint::POST_LIMIT)
+    tags = @conditions[:any]
+    if source.host == 'misskey.io'
+      # A rate-limited individual search must advance through all configured tags.
+      next_index = previous.fetch('next_tag_index', 0).to_i % tags.size
+      tags = [tags[next_index]]
+    end
+    tags.each do |tag|
+      posts = endpoint.posts(tag, cursor: cursors[tag], only_media: false, limit: TagDiscoveryEndpoint::POST_LIMIT)
       ingest(source, endpoint, posts, cursors, tag, 'individual')
+      source.update!(cursors: source.cursors.merge('next_tag_index' => (next_index + 1) % @conditions[:any].size)) if source.host == 'misskey.io'
     end
     source.update!(last_error: nil)
+  rescue TagDiscoveryRateLimit::CoolingDown
+    # Another request consumed the host's allowed slot or the host requested a pause.
   rescue Mastodon::ValidationError, Mastodon::UnexpectedResponseError, *Mastodon::HTTP_CONNECTION_ERRORS => e
     error = e.is_a?(Mastodon::UnexpectedResponseError) && e.response ? "HTTP #{e.response.code}" : e.class.name
     Rails.logger.warn("Tag discovery #{source.host}: #{error}")
+    FeedApiErrorNotificationWorker.report("Follow Bot 巡回エラー (#{source.host})", e, endpoint: "https://#{source.host}")
     source.update!(last_error: error)
   end
 
   def scan_combined(source, endpoint, cursors)
     query = @conditions[:any].map { |tag| ([tag] + @conditions[:all]).uniq }
-    posts = endpoint.posts(query, cursor: cursors['combined'], only_media: @config.only_media?, limit: 100)
-    return false if cursors['combined'].blank? && posts.empty?
+    posts = endpoint.posts(query, cursor: cursors['combined'], only_media: false, limit: 100)
+    # Some servers return a stale historical subset for OR searches even
+    # though the individual tag endpoints contain recent posts.
+    return false if cursors['combined'].blank? && (posts.empty? || stale_combined_result?(posts))
 
     ingest(source, endpoint, posts, cursors.slice('combined'), 'combined', 'combined')
     true
+  end
+
+  def stale_combined_result?(posts)
+    posts.all? { |post| post['createdAt'].present? && Time.iso8601(post['createdAt']) < 7.days.ago }
+  rescue ArgumentError
+    false
   end
 
   def ingest(source, endpoint, posts, cursors, key, mode)
@@ -57,7 +88,8 @@ class TagDiscoveryScanService < BaseService
   end
 
   def store_cursors(source, cursors, mode)
-    source.update!(cursors: { 'signature' => @signature, 'tags' => cursors, 'mode' => mode })
+    next_tag_index = source.cursors['next_tag_index'] if source.cursors['signature'] == @signature && mode == 'individual'
+    source.update!(cursors: { 'signature' => @signature, 'tags' => cursors, 'mode' => mode, 'next_tag_index' => next_tag_index }.compact)
   end
 
   def discover(endpoint, entry)
@@ -70,33 +102,35 @@ class TagDiscoveryScanService < BaseService
     # A recorded follow or exclusion applies across all of the owner's columns.
     if record
       if record.state == 'pending' && !record.excluded? && ((record.tag_discovery_config_id == @config.id && !@allowed_hosts.include?(record.source_host)) || (record.tag_discovery_config_id != @config.id && !record.tag_discovery_config.runnable?))
-        record.update!(tag_discovery_config: @config, source_host: endpoint.host)
+        record.update!(tag_discovery_config: @config, source_host: endpoint.host, review_sampled_at: nil,
+                       review_sample_cursor: nil, review_sample_started_at: nil, review_sample_next_at: nil)
       end
+      conditions = record.tag_discovery_config_id == @config.id ? @conditions : record.tag_discovery_config.tag_conditions
+      TagDiscoveryReviewSampleService.new.capture(record, endpoint, entry, conditions: conditions)
       return
     end
 
     return if @config.japanese_only? && !japanese_account?(endpoint, entry, acct)
 
-    @config.accounts_for_following.create_or_find_by!(acct: acct) do |candidate|
-      candidate.tag_discovery_config = @config
-      candidate.source_host = endpoint.host
+    candidate = @config.accounts_for_following.create_or_find_by!(acct: acct) do |item|
+      item.tag_discovery_config = @config
+      item.source_host = endpoint.host
     end
+    TagDiscoveryReviewSampleService.new.capture(candidate, endpoint, entry, conditions: @conditions)
   end
 
   def eligible_post?(endpoint, entry)
     if endpoint.kind == 'mastodon'
       return false if entry['reblog'].present?
-      return false if @config.only_media? && Array(entry['media_attachments']).none? { |media| media['type'] == 'image' }
-
-      tags = TagDiscoveryConfig.normalize_tags(Array(entry['tags']).filter_map { |tag| tag['name'] })
+      has_image = Array(entry['media_attachments']).any? { |media| media['type'] == 'image' }
     else
       return false if entry['renoteId'].present? || entry['localOnly'] == true
-      return false if @config.only_media? && Array(entry['files']).none? { |media| media['type'].to_s.start_with?('image/') }
-
-      tags = TagDiscoveryConfig.normalize_tags(entry['tags'])
+      has_image = Array(entry['files']).any? { |media| media['type'].to_s.start_with?('image/') }
     end
 
-    (tags & @conditions[:any]).present? && (@conditions[:all] - tags).empty? && (tags & @conditions[:none]).empty?
+    return false if @config.only_media? && !has_image && TagDiscoveryEndpoint.ourt_image_id(endpoint.kind, entry).blank?
+
+    TagDiscoveryConfig.matching_tags?(TagDiscoveryConfig.post_tags(endpoint.kind, entry), @conditions)
   end
 
   def account_handle(endpoint, entry)
@@ -117,9 +151,18 @@ class TagDiscoveryScanService < BaseService
     return true if entry['language'] == 'ja' || japanese_text?(entry['content'] || entry['text'])
     return true if @language_cache[acct]
 
-    @language_cache[acct] = japanese_text?(endpoint.profile_text(entry)) unless @language_cache.key?(acct)
+    unless @language_cache.key?(acct)
+      key = "tag_discovery:language:#{endpoint.host}:#{acct}"
+      cached = RedisConnection.with { |redis| redis.get(key) }
+      @language_cache[acct] = cached.nil? ? japanese_text?(endpoint.profile_text(entry)) : cached == '1'
+      RedisConnection.with { |redis| redis.set(key, @language_cache[acct] ? '1' : '0', ex: 1.day.to_i) } if cached.nil?
+    end
     @language_cache[acct]
-  rescue Mastodon::UnexpectedResponseError, Mastodon::ValidationError, *Mastodon::HTTP_CONNECTION_ERRORS
+  rescue Mastodon::UnexpectedResponseError => e
+    raise if e.response&.code == 429
+
+    false
+  rescue Mastodon::ValidationError, *Mastodon::HTTP_CONNECTION_ERRORS
     false
   end
 

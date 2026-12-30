@@ -1,0 +1,1216 @@
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+
+import { FormattedMessage, defineMessages, useIntl } from 'react-intl';
+
+import { useLocation } from 'react-router-dom';
+
+import { Helmet } from '@unhead/react/helmet';
+
+import { showAlertForError } from 'mastodon/actions/alerts';
+import {
+  fetchPrivateBlueskyPosts,
+  PRIVATE_BLUESKY_SOURCES_UPDATE,
+} from 'mastodon/actions/private_bluesky';
+import api from 'mastodon/api';
+import { Column } from 'mastodon/components/column';
+import type { ColumnRef } from 'mastodon/components/column';
+import { ColumnHeader } from 'mastodon/components/column_header';
+import { RelativeTimestamp } from 'mastodon/components/relative_timestamp';
+import { privateBlueskyFeed, tagDiscovery } from 'mastodon/initial_state';
+import type { privateBlueskySources } from 'mastodon/initial_state';
+import { useAppDispatch } from 'mastodon/store';
+
+import type { DeckReviewTab } from '../ui/util/deck_context';
+import { getOurtImages } from '../ui/util/ourt_ai';
+
+type State = DeckReviewTab;
+type Decision = 'approve' | 'exclude' | 'defer';
+type Tier = 1 | 2 | 3;
+const tiers = [3, 2, 1] as const;
+type Order = 'activity' | 'recent';
+type View = 'detail' | 'list';
+
+const LIST_PAGE_SIZE = 40;
+
+interface Image {
+  url: string;
+  preview: string;
+  description: string;
+}
+
+interface CandidatePost {
+  uri: string;
+  url?: string;
+  published_at: string;
+  images: Image[];
+  ourt_image_id?: string | null;
+}
+
+interface Candidate {
+  id: string;
+  review_tier: Tier | null;
+  sample_status?: string | null;
+  did?: string;
+  profile_url?: string;
+  handle: string;
+  display_name: string;
+  avatar_url: string | null;
+  description: string;
+  image_count: number;
+  last_post_at: string | null;
+  posts: CandidatePost[];
+  source_host?: string;
+  relationship?: 'following' | 'requested' | 'none';
+  previously_followed?: boolean;
+  muted?: boolean;
+  follow_state?: string;
+}
+
+interface CandidatePage {
+  counts: Record<State, number>;
+  tier_counts: Record<'deferred' | 'excluded', Record<Tier, number>>;
+  total: number;
+  items: Candidate[];
+  next_offset: number | null;
+  collecting: boolean;
+}
+
+const states: State[] = ['pending', 'deferred', 'followed', 'excluded'];
+const messages = defineMessages({
+  heading: {
+    id: 'deck.private_bluesky.review_heading',
+    defaultMessage: 'Bluesky follow candidates',
+  },
+  tagHeading: {
+    id: 'deck.discovery.review_heading',
+    defaultMessage: 'Follow Bot review candidates',
+  },
+  tagApproved: { id: 'deck.discovery.approved', defaultMessage: 'Approved' },
+  tagApprove: {
+    id: 'deck.discovery.approve',
+    defaultMessage: 'Approve follow',
+  },
+  tagKeep: {
+    id: 'deck.discovery.keep',
+    defaultMessage: 'Approve existing follow',
+  },
+  tagImageCount: {
+    id: 'deck.discovery.image_count',
+    defaultMessage:
+      'Matching tagged image posts found in the past 7 days: {count}',
+  },
+  tagLastImage: {
+    id: 'deck.discovery.last_image',
+    defaultMessage: 'Last matching tagged image post: {date}',
+  },
+  following: {
+    id: 'deck.discovery.currently_following',
+    defaultMessage: 'Currently following (review again)',
+  },
+  requested: {
+    id: 'deck.discovery.currently_requested',
+    defaultMessage: 'Follow request pending',
+  },
+  former: {
+    id: 'deck.discovery.formerly_followed',
+    defaultMessage: 'Previously followed, currently not following',
+  },
+  waiting: {
+    id: 'deck.discovery.awaiting_follow',
+    defaultMessage: 'Waiting to follow',
+  },
+  skipped: {
+    id: 'deck.discovery.follow_skipped',
+    defaultMessage: 'Follow skipped',
+  },
+  muted: {
+    id: 'deck.discovery.currently_muted',
+    defaultMessage: 'Muted by your account',
+  },
+  pending: { id: 'deck.private_bluesky.pending', defaultMessage: 'Pending' },
+  deferred: { id: 'deck.private_bluesky.deferred', defaultMessage: 'Deferred' },
+  followed: {
+    id: 'deck.private_bluesky.followed',
+    defaultMessage: 'Following',
+  },
+  excluded: { id: 'deck.private_bluesky.excluded', defaultMessage: 'Excluded' },
+  approve: { id: 'deck.private_bluesky.approve', defaultMessage: 'Follow' },
+  exclude: { id: 'deck.private_bluesky.exclude', defaultMessage: 'Exclude' },
+  defer: { id: 'deck.private_bluesky.defer', defaultMessage: 'Defer' },
+  restore: {
+    id: 'deck.private_bluesky.restore',
+    defaultMessage: 'Undo exclusion',
+  },
+  remove: { id: 'deck.private_bluesky.remove', defaultMessage: 'Remove' },
+  imageCount: {
+    id: 'deck.private_bluesky.image_count',
+    defaultMessage: 'Tagged image posts in the past 7 days: {count}',
+  },
+  image: { id: 'deck.private_bluesky.image', defaultMessage: 'Open image' },
+});
+
+const profileUrl = (candidate: Candidate) =>
+  candidate.profile_url ?? `https://bsky.app/profile/${candidate.did ?? ''}`;
+const postUrl = (candidate: Candidate, post: CandidatePost) =>
+  post.url ??
+  `${profileUrl(candidate)}/post/${encodeURIComponent(post.uri.split('/').pop() ?? '')}`;
+
+// Keep the link evidence in the API response; resolve its images through the
+// same browser-side proxy and cache as the normal OurtAI gallery.
+function useOurtReviewPosts(posts: CandidatePost[] | undefined) {
+  const [resolved, setResolved] = useState<{
+    posts: CandidatePost[];
+    images: Map<string, Image[]>;
+  }>();
+
+  useEffect(() => {
+    if (!posts) return;
+    const controller = new AbortController();
+    const urls: string[] = [];
+    const isDisposed = () => controller.signal.aborted;
+    const resolve = async () => {
+      for (const post of posts) {
+        if (isDisposed()) return;
+        if (!post.ourt_image_id || post.images.length) continue;
+        const images = await getOurtImages(post.ourt_image_id).catch(() => []);
+        if (isDisposed()) return;
+        const results = images.map(({ blob }) => {
+          const url = URL.createObjectURL(blob);
+          urls.push(url);
+          return { url, preview: url, description: '' };
+        });
+        setResolved((current) => ({
+          posts,
+          images: new Map(current?.posts === posts ? current.images : []).set(
+            post.uri,
+            results,
+          ),
+        }));
+      }
+    };
+    void resolve();
+    return () => {
+      controller.abort();
+      urls.forEach((url) => {
+        URL.revokeObjectURL(url);
+      });
+    };
+  }, [posts]);
+
+  const images = resolved?.posts === posts ? resolved?.images : undefined;
+  return {
+    posts: (posts ?? []).map((post) => ({
+      ...post,
+      images: images?.get(post.uri) ?? post.images,
+    })),
+    loaded: images,
+  };
+}
+
+const PrivateBlueskyCandidates: React.FC<{
+  multiColumn?: boolean;
+  params?: { columnUuid?: string };
+  initialTab?: State;
+  onClose?: () => void;
+}> = ({ multiColumn, params, initialTab, onClose }) => {
+  const intl = useIntl();
+  const dispatch = useAppDispatch();
+  const column = useRef<ColumnRef>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const columnUuid = params?.columnUuid;
+  const tagReview = !!columnUuid;
+  const authorized = tagReview ? tagDiscovery : privateBlueskyFeed;
+  const endpoint = columnUuid
+    ? `/api/web/tag_discovery/${encodeURIComponent(columnUuid)}/candidates`
+    : '/api/web/private_bluesky/candidates';
+  const { search } = useLocation();
+  const [tab, setTab] = useState<State>(() => {
+    const requested = new URLSearchParams(search).get('state');
+    return (
+      initialTab ??
+      (requested === 'followed' ||
+      requested === 'excluded' ||
+      requested === 'deferred'
+        ? requested
+        : 'pending')
+    );
+  });
+  const [view, setView] = useState<View>('detail');
+  const [tier, setTier] = useState<Tier>();
+  const [order, setOrder] = useState<Order>('activity');
+  const [offset, setOffset] = useState(0);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [revision, setRevision] = useState(0);
+  const [data, setData] = useState<CandidatePage>();
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [preview, setPreview] = useState<{
+    post: CandidatePost;
+    index: number;
+  }>();
+  const tierTab = tab === 'deferred' || tab === 'excluded';
+  const detailView = view === 'detail';
+  const pageSize = detailView ? 1 : LIST_PAGE_SIZE;
+  const candidate = detailView ? data?.items[0] : undefined;
+  const reviewPosts = useOurtReviewPosts(candidate?.posts);
+  const sampleCount = reviewPosts.posts.reduce(
+    (count, post) => count + post.images.length,
+    0,
+  );
+  const waitingForOurt = reviewPosts.posts.some(
+    (post) =>
+      post.ourt_image_id &&
+      !post.images.length &&
+      !reviewPosts.loaded?.has(post.uri),
+  );
+  const sampleCandidateId = candidate?.id;
+  const sampleStatus = candidate?.sample_status;
+
+  const [manualSampleId, setManualSampleId] = useState<string>();
+  const sampleRequesting =
+    manualSampleId === sampleCandidateId && !!sampleCandidateId;
+
+  const requestSamples = useCallback(
+    async (id: string, manual: boolean, signal?: AbortSignal) => {
+      let status: string;
+      try {
+        const { data: result } = await api().post<{ status: string }>(
+          `${endpoint}/${encodeURIComponent(id)}/samples`,
+          { manual },
+          { signal },
+        );
+        status = result.status;
+      } catch (requestError) {
+        if (signal?.aborted) return;
+        if (manual) dispatch(showAlertForError(requestError));
+        status = 'failed';
+      }
+      if (signal?.aborted) return;
+      setData((current) =>
+        current?.items[0]?.id === id
+          ? {
+              ...current,
+              items: current.items.map((item) =>
+                item.id === id ? { ...item, sample_status: status } : item,
+              ),
+            }
+          : current,
+      );
+    },
+    [dispatch, endpoint],
+  );
+
+  useEffect(() => {
+    if (
+      !sampleCandidateId ||
+      loading ||
+      sampleCount >= 5 ||
+      waitingForOurt ||
+      sampleStatus
+    )
+      return;
+    const controller = new AbortController();
+    void requestSamples(sampleCandidateId, false, controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [
+    loading,
+    requestSamples,
+    sampleCandidateId,
+    sampleCount,
+    sampleStatus,
+    waitingForOurt,
+  ]);
+
+  const handleManualSamples = useCallback(() => {
+    if (!sampleCandidateId || sampleRequesting || sampleStatus === 'pending')
+      return;
+    setManualSampleId(sampleCandidateId);
+    void requestSamples(sampleCandidateId, true).finally(() => {
+      setManualSampleId((current) =>
+        current === sampleCandidateId ? undefined : current,
+      );
+    });
+  }, [requestSamples, sampleCandidateId, sampleRequesting, sampleStatus]);
+
+  useEffect(() => {
+    if (!sampleCandidateId || sampleStatus !== 'pending' || loading) return;
+    const controller = new AbortController();
+    const poll = async () => {
+      try {
+        const { data: page } = await api().get<CandidatePage>(endpoint, {
+          params: {
+            state: tab,
+            tier,
+            order,
+            offset,
+            limit: 1,
+            candidate_id: sampleCandidateId,
+            include_posts: true,
+          },
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        const updated = page.items[0];
+        if (updated?.sample_status !== 'pending') {
+          setData((current) =>
+            current?.items[0]?.id === sampleCandidateId ? page : current,
+          );
+        }
+      } catch {
+        // The next poll can recover from a temporary connection error.
+      }
+    };
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 5000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [
+    endpoint,
+    loading,
+    offset,
+    order,
+    sampleCandidateId,
+    sampleStatus,
+    tab,
+    tier,
+  ]);
+
+  useEffect(() => {
+    if (!multiColumn) return;
+    const frame = requestAnimationFrame(() => {
+      column.current?.node?.scrollIntoView({
+        block: 'nearest',
+        inline: 'start',
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [multiColumn]);
+
+  useEffect(() => {
+    if (!authorized) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setError(false);
+    setPreview(undefined);
+    const fetchPage = async () => {
+      try {
+        const { data: page } = await api().get<CandidatePage>(endpoint, {
+          params: {
+            state: tab,
+            tier,
+            order,
+            offset,
+            limit: pageSize,
+            include_posts: detailView,
+            candidate_id: selectedId,
+          },
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) {
+          setData(page);
+          body.current?.scrollTo({ top: 0 });
+        }
+      } catch (requestError) {
+        if (!controller.signal.aborted) {
+          setError(true);
+          dispatch(showAlertForError(requestError));
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    void fetchPage();
+    return () => {
+      controller.abort();
+    };
+  }, [
+    authorized,
+    detailView,
+    dispatch,
+    endpoint,
+    offset,
+    order,
+    pageSize,
+    revision,
+    selectedId,
+    tab,
+    tier,
+  ]);
+
+  useEffect(() => {
+    if (tab !== 'pending' || loading || data?.items.length || !data?.collecting)
+      return;
+    const timer = window.setTimeout(() => {
+      setRevision((value) => value + 1);
+    }, 30_000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [data, loading, tab]);
+
+  const handleTab = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      const selected = event.currentTarget.value as State;
+      if (selected === tab && detailView) return;
+      setTab(selected);
+      setTier(undefined);
+      setSelectedId(undefined);
+      setView('detail');
+      setOffset(0);
+      setPreview(undefined);
+      setData(undefined);
+    },
+    [detailView, tab],
+  );
+
+  const handleView = useCallback(() => {
+    setSelectedId(undefined);
+    setView(detailView ? 'list' : 'detail');
+    if (detailView)
+      setOffset(Math.floor(offset / LIST_PAGE_SIZE) * LIST_PAGE_SIZE);
+    setPreview(undefined);
+    setData(undefined);
+  }, [detailView, offset]);
+
+  const openCandidate = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      setSelectedId(event.currentTarget.dataset.id);
+      setOffset(offset + Number(event.currentTarget.value));
+      setView('detail');
+      setData(undefined);
+      setPreview(undefined);
+    },
+    [offset],
+  );
+
+  const handleTier = useCallback(
+    (event: React.ChangeEvent<HTMLSelectElement>) => {
+      setTier(
+        event.target.value ? (Number(event.target.value) as Tier) : undefined,
+      );
+      setSelectedId(undefined);
+      setOffset(0);
+      setData(undefined);
+      setPreview(undefined);
+    },
+    [],
+  );
+
+  const handleOrder = useCallback(
+    (event: React.ChangeEvent<HTMLSelectElement>) => {
+      setSelectedId(undefined);
+      setOrder(event.target.value as Order);
+      setOffset(0);
+      setData(undefined);
+    },
+    [],
+  );
+
+  const reviewDecision = useCallback(
+    async (id: string | undefined, decision: Decision, decisionTier?: Tier) => {
+      if (!id || busy || loading) return;
+      setBusy(true);
+      try {
+        const { data: result } = await api().post<{
+          sources?: typeof privateBlueskySources;
+        }>(`${endpoint}/${encodeURIComponent(id)}/${decision}`, {
+          tier: decisionTier,
+        });
+        if (
+          !tagReview &&
+          result.sources &&
+          (decision === 'approve' || tab === 'followed')
+        ) {
+          dispatch({
+            type: PRIVATE_BLUESKY_SOURCES_UPDATE,
+            sources: result.sources,
+          });
+          void dispatch(fetchPrivateBlueskyPosts());
+        }
+        setData(undefined);
+        setPreview(undefined);
+        setSelectedId(undefined);
+        const destination =
+          decision === 'approve'
+            ? 'followed'
+            : decision === 'exclude'
+              ? 'excluded'
+              : 'deferred';
+        const stays = destination === tab && (!tier || tier === decisionTier);
+        const remaining = (data?.total ?? 0) - (stays ? 0 : 1);
+        const lastOffset =
+          Math.floor(Math.max(0, remaining - 1) / pageSize) * pageSize;
+        setOffset((value) => {
+          // Deferring again moves the item to the back of that tier.
+          const next =
+            stays && detailView && decision !== 'defer' ? value + 1 : value;
+          return Math.min(next, lastOffset);
+        });
+        setRevision((value) => value + 1);
+      } catch (requestError) {
+        dispatch(showAlertForError(requestError));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [
+      busy,
+      data,
+      detailView,
+      dispatch,
+      endpoint,
+      loading,
+      pageSize,
+      tab,
+      tagReview,
+      tier,
+    ],
+  );
+  const handleDecision = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      void reviewDecision(
+        event.currentTarget.dataset.id,
+        event.currentTarget.value as Decision,
+        event.currentTarget.dataset.tier
+          ? (Number(event.currentTarget.dataset.tier) as Tier)
+          : undefined,
+      );
+    },
+    [reviewDecision],
+  );
+
+  const handlePreview = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      const post = reviewPosts.posts[Number(event.currentTarget.value)];
+      if (post)
+        setPreview({
+          post,
+          index: Number(event.currentTarget.dataset.imageIndex ?? 0),
+        });
+    },
+    [reviewPosts.posts],
+  );
+
+  const closePreview = useCallback(() => {
+    setPreview(undefined);
+  }, []);
+  const movePreview = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      const direction = Number(event.currentTarget.value);
+      setPreview(
+        (current) =>
+          current && { ...current, index: current.index + direction },
+      );
+    },
+    [],
+  );
+  const reload = useCallback(() => {
+    setRevision((value) => value + 1);
+  }, []);
+  const nextPage = useCallback(() => {
+    if (data?.next_offset != null) {
+      setSelectedId(undefined);
+      setOffset(data.next_offset);
+      setData(undefined);
+    }
+  }, [data]);
+  const previousPage = useCallback(() => {
+    setSelectedId(undefined);
+    setOffset((value) => Math.max(0, value - pageSize));
+    setData(undefined);
+  }, [pageSize]);
+
+  const heading = intl.formatMessage(
+    tagReview ? messages.tagHeading : messages.heading,
+  );
+  const previewImage = preview?.post.images[preview.index];
+  const relationshipLabel = (item: Candidate) => {
+    if (item.relationship === 'following')
+      return intl.formatMessage(messages.following);
+    if (item.relationship === 'requested')
+      return intl.formatMessage(messages.requested);
+    if (tab === 'followed' && item.follow_state === 'pending')
+      return intl.formatMessage(messages.waiting);
+    if (tab === 'followed' && item.follow_state === 'skipped')
+      return intl.formatMessage(messages.skipped);
+    if (item.previously_followed) return intl.formatMessage(messages.former);
+    return '';
+  };
+
+  return (
+    <Column
+      ref={column}
+      className='private-bluesky-review'
+      label={heading}
+      bindToDocument={!multiColumn}
+    >
+      <ColumnHeader
+        title={heading}
+        showBackButton
+        multiColumn={multiColumn}
+        onClose={onClose}
+      />
+      <div ref={body} className='scrollable private-bluesky-review__body'>
+        {authorized && (
+          <>
+            <div className='deck-settings-tabs'>
+              {states.map((state) => (
+                <button
+                  type='button'
+                  key={state}
+                  value={state}
+                  aria-pressed={tab === state}
+                  disabled={busy}
+                  onClick={handleTab}
+                >
+                  {intl.formatMessage(
+                    tagReview && state === 'followed'
+                      ? messages.tagApproved
+                      : messages[state],
+                  )}
+                  {data && (
+                    <span className='private-bluesky-review__count'>
+                      {intl.formatNumber(data.counts[state])}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+            <div className='private-bluesky-review__toolbar private-bluesky-review__toolbar--review'>
+              {data?.collecting && !candidate && (
+                <span>
+                  <FormattedMessage
+                    id='deck.private_bluesky.collecting'
+                    defaultMessage='Collecting the past 7 days; counts are provisional'
+                  />
+                </span>
+              )}
+              {tab !== 'deferred' && (
+                <label>
+                  <FormattedMessage
+                    id='deck.private_bluesky.order'
+                    defaultMessage='Order'
+                  />
+                  <select value={order} onChange={handleOrder} disabled={busy}>
+                    <option value='activity'>
+                      <FormattedMessage
+                        id='deck.private_bluesky.order_activity'
+                        defaultMessage='Most image posts first'
+                      />
+                    </option>
+                    <option value='recent'>
+                      <FormattedMessage
+                        id='deck.private_bluesky.order_recent'
+                        defaultMessage='Most recent first'
+                      />
+                    </option>
+                  </select>
+                </label>
+              )}
+              {tierTab && (
+                <label>
+                  Tier
+                  <select
+                    value={tier ?? ''}
+                    onChange={handleTier}
+                    disabled={busy}
+                  >
+                    <option value=''>
+                      <FormattedMessage
+                        id='deck.private_bluesky.all_tiers'
+                        defaultMessage='All tiers'
+                      />
+                    </option>
+                    {tiers.map((value) => (
+                      <option key={value} value={value}>
+                        Tier {value} ({data?.tier_counts[tab][value] ?? 0})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <div className='private-bluesky-review__navigation'>
+                <button
+                  type='button'
+                  className='text-btn'
+                  disabled={busy || loading || offset === 0}
+                  aria-label={intl.formatMessage({
+                    id: 'lightbox.previous',
+                    defaultMessage: 'Previous',
+                  })}
+                  onClick={previousPage}
+                >
+                  ‹
+                </button>
+                <span>
+                  {intl.formatNumber(data?.items.length ? offset + 1 : 0)}
+                  {!detailView && data && data.items.length > 1 && (
+                    <>–{intl.formatNumber(offset + data.items.length)}</>
+                  )}
+                  {' / '}
+                  {intl.formatNumber(data?.total ?? 0)}
+                </span>
+                <button
+                  type='button'
+                  className='text-btn'
+                  disabled={busy || loading || data?.next_offset == null}
+                  aria-label={intl.formatMessage({
+                    id: 'lightbox.next',
+                    defaultMessage: 'Next',
+                  })}
+                  onClick={nextPage}
+                >
+                  ›
+                </button>
+              </div>
+              <button
+                type='button'
+                className='button button-secondary private-bluesky-review__view'
+                disabled={busy || loading}
+                onClick={handleView}
+              >
+                {detailView ? (
+                  <FormattedMessage
+                    id='deck.private_bluesky.list_view'
+                    defaultMessage='List view'
+                  />
+                ) : (
+                  <FormattedMessage
+                    id='deck.private_bluesky.detail_view'
+                    defaultMessage='Individual view'
+                  />
+                )}
+              </button>
+            </div>
+            {loading && (
+              <div className='empty-column-indicator'>
+                <FormattedMessage
+                  id='loading_indicator.label'
+                  defaultMessage='Loading…'
+                />
+              </div>
+            )}
+            {!loading && error && (
+              <button type='button' className='button' onClick={reload}>
+                <FormattedMessage id='refresh' defaultMessage='Refresh' />
+              </button>
+            )}
+            {!loading && !error && candidate && (
+              <div className='private-bluesky-review__candidate'>
+                <div className='private-bluesky-review__profile'>
+                  <div className='private-bluesky-review__actions'>
+                    <button
+                      type='button'
+                      className='button private-bluesky-review__approve'
+                      data-id={candidate.id}
+                      value='approve'
+                      aria-pressed={tab === 'followed'}
+                      disabled={busy}
+                      onClick={handleDecision}
+                    >
+                      {intl.formatMessage(
+                        tagReview ? messages.tagApprove : messages.approve,
+                      )}
+                    </button>
+                    {tiers.map((value) => (
+                      <Fragment key={value}>
+                        <button
+                          type='button'
+                          className='button button-secondary'
+                          data-id={candidate.id}
+                          data-tier={value}
+                          value='exclude'
+                          aria-pressed={
+                            tab === 'excluded' &&
+                            (candidate.review_tier ?? 1) === value
+                          }
+                          onClick={handleDecision}
+                          disabled={busy}
+                        >
+                          {intl.formatMessage(messages.exclude)} Tier{value}
+                        </button>
+                        <button
+                          type='button'
+                          className='button button-secondary'
+                          data-id={candidate.id}
+                          data-tier={value}
+                          value='defer'
+                          aria-pressed={
+                            tab === 'deferred' &&
+                            (candidate.review_tier ?? 3) === value
+                          }
+                          onClick={handleDecision}
+                          disabled={busy}
+                        >
+                          {intl.formatMessage(messages.defer)} Tier{value}
+                        </button>
+                      </Fragment>
+                    ))}
+                  </div>
+                  <button
+                    type='button'
+                    className='button button-secondary private-bluesky-review__sample-action'
+                    disabled={
+                      busy || sampleRequesting || sampleStatus === 'pending'
+                    }
+                    onClick={handleManualSamples}
+                  >
+                    {sampleRequesting || sampleStatus === 'pending' ? (
+                      <FormattedMessage
+                        id='deck.private_bluesky.sample_loading'
+                        defaultMessage='Fetching more images'
+                      />
+                    ) : (
+                      <FormattedMessage
+                        id='deck.private_bluesky.sample_manual'
+                        defaultMessage='Fetch more images'
+                      />
+                    )}
+                  </button>
+                  {data?.collecting && (
+                    <p className='private-bluesky-review__last'>
+                      <FormattedMessage
+                        id='deck.private_bluesky.collecting'
+                        defaultMessage='Collecting the past 7 days; counts are provisional'
+                      />
+                    </p>
+                  )}
+                  <a
+                    className='private-bluesky-review__account'
+                    href={profileUrl(candidate)}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                  >
+                    {candidate.avatar_url && (
+                      <img
+                        src={candidate.avatar_url}
+                        alt=''
+                        width='46'
+                        height='46'
+                      />
+                    )}
+                    <span>
+                      <strong>
+                        {candidate.display_name || candidate.handle}
+                      </strong>
+                      <small>@{candidate.handle}</small>
+                    </span>
+                  </a>
+                  {candidate.description && (
+                    <p className='private-bluesky-review__description'>
+                      {candidate.description}
+                    </p>
+                  )}
+                  <span className='private-bluesky-review__tag'>
+                    {tagReview ? candidate.source_host : '#AIイラスト'}
+                  </span>
+                  {tagReview && relationshipLabel(candidate) && (
+                    <p className='private-bluesky-review__activity'>
+                      {relationshipLabel(candidate)}
+                    </p>
+                  )}
+                  {tagReview && candidate.muted && (
+                    <p className='private-bluesky-review__last'>
+                      {intl.formatMessage(messages.muted)}
+                    </p>
+                  )}
+                  <p className='private-bluesky-review__last'>
+                    <FormattedMessage
+                      id='deck.private_bluesky.sample_count'
+                      defaultMessage='Review images: {count}'
+                      values={{ count: sampleCount }}
+                    />
+                    {(sampleStatus === 'pending' ||
+                      sampleRequesting ||
+                      (sampleCount < 5 && waitingForOurt)) && (
+                      <>
+                        {' '}
+                        ·{' '}
+                        <FormattedMessage
+                          id='deck.private_bluesky.sample_loading'
+                          defaultMessage='Fetching more images'
+                        />
+                      </>
+                    )}
+                    {sampleStatus === 'failed' && (
+                      <>
+                        {' '}
+                        ·{' '}
+                        <FormattedMessage
+                          id='deck.private_bluesky.sample_failed'
+                          defaultMessage='Image retrieval failed'
+                        />
+                      </>
+                    )}
+                    {sampleCount < 5 && sampleStatus === 'complete' && (
+                      <>
+                        {' '}
+                        ·{' '}
+                        <FormattedMessage
+                          id='deck.private_bluesky.sample_shortage'
+                          defaultMessage='Fewer than 5 images available'
+                        />
+                      </>
+                    )}
+                  </p>
+                  <p className='private-bluesky-review__activity'>
+                    {intl.formatMessage(
+                      tagReview ? messages.tagImageCount : messages.imageCount,
+                      {
+                        count: intl.formatNumber(candidate.image_count),
+                      },
+                    )}
+                  </p>
+                  {candidate.last_post_at && (
+                    <p className='private-bluesky-review__last'>
+                      {intl.formatMessage(
+                        tagReview
+                          ? messages.tagLastImage
+                          : {
+                              id: 'deck.private_bluesky.last_post',
+                              defaultMessage: 'Last tagged post: {date}',
+                            },
+                        {
+                          date: (
+                            <RelativeTimestamp
+                              timestamp={candidate.last_post_at}
+                            />
+                          ),
+                        },
+                      )}
+                    </p>
+                  )}
+                </div>
+                <div className='private-bluesky-review__works'>
+                  {preview && previewImage ? (
+                    <div className='private-bluesky-review__preview'>
+                      <img
+                        src={previewImage.url}
+                        alt={previewImage.description}
+                      />
+                      <div className='private-bluesky-review__preview-controls'>
+                        <button
+                          type='button'
+                          className='text-btn'
+                          value='-1'
+                          onClick={movePreview}
+                          disabled={preview.index === 0}
+                        >
+                          ‹
+                        </button>
+                        <span>
+                          {preview.index + 1} / {preview.post.images.length}
+                        </span>
+                        <button
+                          type='button'
+                          className='text-btn'
+                          value='1'
+                          onClick={movePreview}
+                          disabled={
+                            preview.index + 1 === preview.post.images.length
+                          }
+                        >
+                          ›
+                        </button>
+                        <a
+                          href={postUrl(candidate, preview.post)}
+                          target='_blank'
+                          rel='noopener noreferrer'
+                        >
+                          <FormattedMessage
+                            id='deck.private_bluesky.original_post'
+                            defaultMessage='Original post'
+                          />
+                        </a>
+                        <button
+                          type='button'
+                          className='text-btn'
+                          onClick={closePreview}
+                        >
+                          <FormattedMessage
+                            id='column_back_button.label'
+                            defaultMessage='Back'
+                          />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className='private-bluesky-review__gallery'>
+                      {reviewPosts.posts.flatMap((post, index) => {
+                        const date = intl.formatDate(post.published_at, {
+                          month: 'numeric',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        });
+                        if (post.images.length)
+                          return post.images.map((image, imageIndex) => (
+                            <div
+                              className='private-bluesky-review__post'
+                              key={`${post.uri}-${imageIndex}`}
+                            >
+                              <button
+                                type='button'
+                                value={index}
+                                data-image-index={imageIndex}
+                                onClick={handlePreview}
+                                aria-label={intl.formatMessage(messages.image)}
+                              >
+                                <img
+                                  src={image.preview}
+                                  alt={image.description}
+                                  loading='lazy'
+                                />
+                              </button>
+                              <a
+                                href={postUrl(candidate, post)}
+                                target='_blank'
+                                rel='noopener noreferrer'
+                              >
+                                {date}
+                                {post.images.length > 1 &&
+                                  ` (${imageIndex + 1}/${post.images.length})`}
+                              </a>
+                            </div>
+                          ));
+                        if (!post.ourt_image_id) return [];
+                        return [
+                          <div
+                            className='private-bluesky-review__post'
+                            key={post.uri}
+                          >
+                            <a
+                              className='private-bluesky-review__ourt-link'
+                              href={`https://ourt-ai.work/image/${post.ourt_image_id}`}
+                              target='_blank'
+                              rel='noopener noreferrer'
+                            >
+                              {reviewPosts.loaded?.has(post.uri) ? (
+                                <FormattedMessage
+                                  id='deck.discovery.ourt_open'
+                                  defaultMessage='Open artwork on OurtAI'
+                                />
+                              ) : (
+                                <FormattedMessage
+                                  id='loading_indicator.label'
+                                  defaultMessage='Loading…'
+                                />
+                              )}
+                            </a>
+                            <a
+                              href={postUrl(candidate, post)}
+                              target='_blank'
+                              rel='noopener noreferrer'
+                            >
+                              {date}
+                            </a>
+                          </div>,
+                        ];
+                      })}
+                      {!reviewPosts.posts.some(
+                        (post) => post.images.length > 0 || post.ourt_image_id,
+                      ) && (
+                        <div className='empty-column-indicator'>
+                          <FormattedMessage
+                            id='deck.private_bluesky.no_images'
+                            defaultMessage='No tagged images available'
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+            {!loading && !error && !detailView && data && (
+              <div className='private-bluesky-review__list'>
+                {data.items.map((item, index) => (
+                  <div
+                    className='private-bluesky-review__list-item'
+                    key={item.id}
+                  >
+                    <a
+                      className='private-bluesky-review__account'
+                      href={profileUrl(item)}
+                      target='_blank'
+                      rel='noopener noreferrer'
+                    >
+                      {item.avatar_url && (
+                        <img
+                          src={item.avatar_url}
+                          alt=''
+                          width='40'
+                          height='40'
+                        />
+                      )}
+                      <span>
+                        <strong>{item.display_name || item.handle}</strong>
+                        <small>@{item.handle}</small>
+                        {tagReview && relationshipLabel(item) && (
+                          <small>{relationshipLabel(item)}</small>
+                        )}
+                      </span>
+                    </a>
+                    <div className='private-bluesky-review__list-actions'>
+                      <small>
+                        {intl.formatMessage(
+                          tagReview
+                            ? messages.tagImageCount
+                            : messages.imageCount,
+                          { count: intl.formatNumber(item.image_count) },
+                        )}
+                      </small>
+                      <button
+                        type='button'
+                        className='button button-secondary'
+                        value={index}
+                        data-id={item.id}
+                        disabled={busy}
+                        onClick={openCandidate}
+                      >
+                        <FormattedMessage
+                          id='deck.private_bluesky.detail_view'
+                          defaultMessage='Individual view'
+                        />
+                      </button>
+                      {tierTab && (
+                        <small>
+                          Tier{' '}
+                          {item.review_tier ?? (tab === 'deferred' ? 3 : 1)}
+                        </small>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {!loading && !error && data?.items.length === 0 && (
+              <div className='empty-column-indicator'>
+                <FormattedMessage
+                  id='deck.private_bluesky.no_candidates'
+                  defaultMessage='No accounts to review'
+                />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      <Helmet>
+        <title>{heading}</title>
+        <meta name='robots' content='noindex' />
+      </Helmet>
+    </Column>
+  );
+};
+
+// The route bundle loads the page through its default export.
+// eslint-disable-next-line import/no-default-export
+export default PrivateBlueskyCandidates;

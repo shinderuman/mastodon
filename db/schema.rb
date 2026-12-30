@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_051000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_060100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1103,6 +1103,52 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_051000) do
     t.string "url"
   end
 
+  create_table "private_bluesky_candidate_posts", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.jsonb "images", default: [], null: false
+    t.bigint "private_bluesky_candidate_id", null: false
+    t.datetime "published_at", null: false
+    t.datetime "updated_at", null: false
+    t.string "uri", null: false
+    t.index ["private_bluesky_candidate_id", "published_at"], name: "index_private_bluesky_candidate_posts_on_candidate_and_date"
+    t.index ["private_bluesky_candidate_id", "uri"], name: "index_private_bluesky_candidate_posts_on_candidate_and_uri", unique: true
+    t.index ["private_bluesky_candidate_id"], name: "index_private_bluesky_candidate_posts_on_candidate_id"
+  end
+
+  create_table "private_bluesky_candidates", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.string "avatar_url"
+    t.datetime "created_at", null: false
+    t.datetime "deferred_at"
+    t.text "description", default: "", null: false
+    t.string "did", null: false
+    t.string "display_name", default: "", null: false
+    t.string "handle", default: "", null: false
+    t.datetime "last_post_at"
+    t.datetime "profile_checked_at"
+    t.integer "review_tier"
+    t.string "state", default: "pending", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id", "did"], name: "index_private_bluesky_candidates_on_account_id_and_did", unique: true
+    t.index ["account_id", "state", "deferred_at"], name: "index_private_bluesky_candidates_on_account_state_deferred"
+    t.index ["account_id"], name: "index_private_bluesky_candidates_on_account_id"
+  end
+
+  create_table "private_bluesky_discovery_states", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.boolean "backfill_complete", default: false, null: false
+    t.string "backfill_cursor"
+    t.datetime "backfill_started_at"
+    t.datetime "created_at", null: false
+    t.datetime "last_profile_at"
+    t.datetime "last_pruned_at"
+    t.datetime "last_recent_at"
+    t.string "recent_cursor"
+    t.datetime "recent_started_at"
+    t.datetime "updated_at", null: false
+    t.index ["account_id"], name: "index_private_bluesky_discovery_states_on_account_id", unique: true
+  end
+
   create_table "private_bluesky_media", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.text "description", default: "", null: false
@@ -1123,9 +1169,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_051000) do
   end
 
   create_table "private_bluesky_posts", force: :cascade do |t|
+    t.boolean "ai_illustration_tagged", default: false, null: false
     t.string "cid", null: false
     t.datetime "created_at", null: false
     t.datetime "favourited_at"
+    t.datetime "hidden_at"
     t.bigint "private_bluesky_source_id", null: false
     t.datetime "published_at", null: false
     t.boolean "sensitive", default: false, null: false
@@ -1149,6 +1197,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_051000) do
     t.string "did", null: false
     t.string "display_name", default: "", null: false
     t.string "handle", default: "", null: false
+    t.datetime "import_since"
     t.datetime "last_backfilled_at"
     t.datetime "last_polled_at"
     t.string "recent_cursor"
@@ -1445,11 +1494,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_051000) do
   create_table "tag_discovery_accounts", force: :cascade do |t|
     t.string "acct", null: false
     t.datetime "created_at", null: false
+    t.datetime "deferred_at"
     t.boolean "excluded", default: false, null: false
     t.bigint "follow_account_id", null: false
     t.datetime "followed_at"
     t.bigint "owner_id", null: false
     t.datetime "retry_at"
+    t.jsonb "review_profile", default: {}, null: false
+    t.string "review_sample_cursor"
+    t.datetime "review_sample_next_at"
+    t.datetime "review_sample_started_at"
+    t.datetime "review_sampled_at"
+    t.integer "review_tier"
+    t.datetime "reviewed_at"
     t.string "source_host"
     t.string "state", default: "pending", null: false
     t.bigint "tag_discovery_config_id", null: false
@@ -1479,6 +1536,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_051000) do
     t.index ["follow_account_id"], name: "index_tag_discovery_configs_on_follow_account_id"
     t.index ["owner_id", "column_uuid"], name: "index_tag_discovery_configs_on_owner_id_and_column_uuid", unique: true
     t.index ["owner_id"], name: "index_tag_discovery_configs_on_owner_id"
+  end
+
+  create_table "tag_discovery_review_posts", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.jsonb "images", default: [], null: false
+    t.string "ourt_image_id"
+    t.datetime "published_at", null: false
+    t.bigint "tag_discovery_account_id", null: false
+    t.string "tags", default: [], null: false, array: true
+    t.datetime "updated_at", null: false
+    t.string "uri", null: false
+    t.string "url", null: false
+    t.index ["tag_discovery_account_id", "published_at"], name: "index_tag_review_posts_on_account_and_date"
+    t.index ["tag_discovery_account_id", "uri"], name: "index_tag_review_posts_on_account_and_uri", unique: true
+    t.index ["tag_discovery_account_id"], name: "index_tag_review_posts_on_account_id"
   end
 
   create_table "tag_discovery_sources", force: :cascade do |t|
@@ -1806,6 +1878,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_051000) do
   add_foreign_key "preview_card_trends", "preview_cards", on_delete: :cascade
   add_foreign_key "preview_cards", "accounts", column: "author_account_id", on_delete: :nullify
   add_foreign_key "preview_cards", "accounts", column: "unverified_author_account_id", on_delete: :nullify
+  add_foreign_key "private_bluesky_candidate_posts", "private_bluesky_candidates", on_delete: :cascade
+  add_foreign_key "private_bluesky_candidates", "accounts", on_delete: :cascade
+  add_foreign_key "private_bluesky_discovery_states", "accounts", on_delete: :cascade
   add_foreign_key "private_bluesky_media", "private_bluesky_posts", on_delete: :cascade
   add_foreign_key "private_bluesky_posts", "private_bluesky_sources", on_delete: :cascade
   add_foreign_key "private_bluesky_sources", "accounts", on_delete: :cascade
@@ -1850,6 +1925,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_051000) do
   add_foreign_key "tag_discovery_accounts", "tag_discovery_configs", on_delete: :cascade
   add_foreign_key "tag_discovery_configs", "accounts", column: "follow_account_id", on_delete: :cascade
   add_foreign_key "tag_discovery_configs", "accounts", column: "owner_id", on_delete: :cascade
+  add_foreign_key "tag_discovery_review_posts", "tag_discovery_accounts", on_delete: :cascade
   add_foreign_key "tag_discovery_sources", "tag_discovery_configs", on_delete: :cascade
   add_foreign_key "tag_follows", "accounts", on_delete: :cascade
   add_foreign_key "tag_follows", "tags", on_delete: :cascade

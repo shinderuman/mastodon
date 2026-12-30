@@ -7,6 +7,7 @@
 %w(
   /blocks/(*any)
   /bookmarks
+  /bluesky/candidates
   /collections/(*any)
   /conversations
   /deck/(*any)
@@ -33,6 +34,7 @@
   /search
   /start/(*any)
   /statuses/(*any)
+  /tag_discovery/(*any)
   /overview
   /overview/about
 ).each { |path| get path, to: 'home#index' }

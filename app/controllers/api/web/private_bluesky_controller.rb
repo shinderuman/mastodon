@@ -3,7 +3,7 @@
 class Api::Web::PrivateBlueskyController < Api::Web::BaseController
   before_action :require_user!
   before_action :require_feed_owner!
-  before_action :set_post, only: [:favourite, :unfavourite, :retry_media]
+  before_action :set_post, only: [:favourite, :unfavourite, :retry_media, :hide, :unhide]
   before_action :private_response!
 
   def add_source
@@ -12,8 +12,60 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
   end
 
   def remove_source
-    PrivateBlueskyFeed.sources(current_account).find(params[:id]).update!(active: false)
+    source = PrivateBlueskyFeed.sources(current_account).find(params[:id])
+    candidate = PrivateBlueskyCandidate.for_source!(source)
+    candidate.with_lock do
+      source.update!(active: false)
+      candidate.update!(state: 'excluded', deferred_at: nil, review_tier: 1, handle: source.handle, display_name: source.display_name, avatar_url: source.avatar_url)
+    end
     render json: PrivateBlueskyFeed.source_list(current_account)
+  end
+
+  def candidates
+    state = params[:state].presence || 'pending'
+    raise Mastodon::ValidationError, 'Invalid candidate state' unless PrivateBlueskyCandidate::REVIEW_VIEWS.include?(state)
+
+    scope = PrivateBlueskyCandidate.where(account: current_account)
+    pending = scope.where(state: 'pending')
+    views = { 'pending' => pending.where(deferred_at: nil), 'deferred' => pending.where.not(deferred_at: nil), 'followed' => scope.where(state: 'followed'), 'excluded' => scope.where(state: 'excluded') }
+    counts = views.transform_values(&:count)
+    tier_counts = %w(deferred excluded).index_with { |key| FollowReviewTier.counts(views.fetch(key), key) }
+    selected_scope = views.fetch(state)
+    selected_scope = FollowReviewTier.filter(selected_scope, FollowReviewTier.parse(params[:tier]), state) if params[:tier].present? && %w(deferred excluded).include?(state)
+    total = selected_scope.count
+    recent_counts = PrivateBlueskyCandidatePost.where(published_at: 7.days.ago..).group(:private_bluesky_candidate_id)
+                                              .select('private_bluesky_candidate_id, COUNT(*) AS image_count')
+    page_scope = selected_scope
+                      .joins("LEFT JOIN (#{recent_counts.to_sql}) AS recent_images ON recent_images.private_bluesky_candidate_id = private_bluesky_candidates.id")
+                      .select('private_bluesky_candidates.*, COALESCE(recent_images.image_count, 0) AS image_count')
+    page_scope = page_scope.order(:deferred_at) if state == 'deferred'
+    page_scope = page_scope.order(Arel.sql('image_count DESC')) unless params[:order] == 'recent'
+    page_scope = page_scope.order(Arel.sql('last_post_at DESC NULLS LAST'), :id)
+    include_posts = params.key?(:include_posts) ? truthy_param?(:include_posts) : %w(pending deferred).include?(state)
+    offset = [params[:offset].to_i, 0].max
+    limit = limit_param(20, 50)
+    page = params[:candidate_id].present? ? page_scope.where(id: params[:candidate_id]).limit(1) : page_scope.offset(offset).limit(limit)
+    items = page.map { |candidate| candidate_json(candidate, include_posts) }
+    discovery = PrivateBlueskyDiscoveryState.find_by(account: current_account)
+    render json: { counts: counts, tier_counts: tier_counts, total: total,
+                   items: items, next_offset: offset + items.size < total ? offset + items.size : nil,
+                   collecting: PrivateBlueskyFeed.discovery_enabled?(current_account) && !discovery&.backfill_complete? }
+  end
+
+  def sample_candidate
+    candidate = PrivateBlueskyCandidate.where(account: current_account).find(params[:id])
+    render json: { status: FollowReviewSamples.request('bluesky', candidate.id, manual: truthy_param?(:manual)) }
+  end
+
+  def review_candidate
+    candidate = PrivateBlueskyCandidate.where(account: current_account).find(params[:id])
+    case params[:decision]
+    when 'approve' then candidate.approve!
+    when 'exclude' then candidate.exclude!(FollowReviewTier.parse(params[:tier], default: 1))
+    when 'defer' then candidate.defer!(FollowReviewTier.parse(params[:tier], default: 3))
+    when 'restore' then candidate.restore!
+    end
+    render json: { sources: PrivateBlueskyFeed.source_list(current_account) }
   end
 
   def posts
@@ -64,6 +116,28 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
     render_post
   end
 
+  def hide
+    @post.update!(hidden_at: @post.hidden_at || Time.current)
+    render_post
+  end
+
+  def unhide
+    @post.update!(hidden_at: nil)
+    render_post
+  end
+
+  def hidden
+    scope = PrivateBlueskyPost.joins(:private_bluesky_source)
+                              .where(private_bluesky_sources: { account_id: current_account.id })
+                              .where.not(hidden_at: nil)
+    scope = scope.where('private_bluesky_posts.id < ?', params[:before_id].to_i) if params[:before_id].to_s.match?(/\A\d+\z/)
+    limit = limit_param(40, 50)
+    page = scope.includes(:private_bluesky_source).order(id: :desc).limit(limit + 1).to_a
+    items = page.first(limit)
+    render json: { items: items.map { |post| { id: post.virtual_id, url: post.source_url, text: post.text.truncate(120), handle: post.private_bluesky_source.handle, hidden_at: post.hidden_at } },
+                   next_id: limit.positive? && page.size > limit ? items.last.id.to_s : nil }
+  end
+
   def retry_media
     ids = Array(params[:media_ids]).filter_map { |id| id.to_s[/\Aprivate-bluesky-media-(\d+)\z/, 1] }
     succeeded = []
@@ -85,6 +159,33 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
 
   def private_response!
     response.headers['Cache-Control'] = 'private, no-store'
+  end
+
+  def candidate_json(candidate, include_posts)
+    posts = include_posts ? candidate_posts(candidate) : []
+    { id: candidate.id.to_s, review_tier: candidate.review_tier, sample_status: include_posts ? FollowReviewSamples.status('bluesky', candidate.id) : nil, did: candidate.did, handle: candidate.handle.presence || candidate.did,
+      display_name: candidate.display_name, avatar_url: candidate.avatar_url, description: candidate.description,
+      image_count: candidate.read_attribute(:image_count).to_i, last_post_at: candidate.last_post_at, posts: posts }
+  end
+
+  def candidate_posts(candidate)
+    posts = candidate.private_bluesky_candidate_posts.where('jsonb_array_length(images) > 0').order(published_at: :desc, id: :desc).map do |post|
+      { uri: post.uri, published_at: post.published_at, images: post.images }
+    end.index_by { |post| post[:uri] }
+    source = PrivateBlueskySource.find_by(account: candidate.account, did: candidate.did)
+    if source
+      local = source.private_bluesky_posts.where(ai_illustration_tagged: true).joins(:private_bluesky_media).distinct.order(published_at: :desc).includes(:private_bluesky_media, :private_bluesky_source)
+      local.where(published_at: 7.days.ago..).each { |post| add_local_candidate_post(posts, post) }
+      local.limit(10).each { |post| add_local_candidate_post(posts, post) } if posts.values.sum { |post| post[:images].size } < 5
+    end
+    posts.values.sort_by { |post| post[:published_at] }.reverse
+  end
+
+  def add_local_candidate_post(posts, post)
+    images = PrivateBlueskyStatus.new(post).media_attachments.map { |media| { url: media[:url], preview: media[:preview_url], description: media[:description] } }
+    return if images.size < posts.dig(post.uri, :images).to_a.size
+
+    posts[post.uri] = { uri: post.uri, published_at: post.published_at, images: images }
   end
 
   def set_post

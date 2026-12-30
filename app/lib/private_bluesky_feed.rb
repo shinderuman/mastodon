@@ -4,6 +4,7 @@ module PrivateBlueskyFeed
   MAX_PAGE_SIZE = 80
   CDN_HOST = 'cdn.bsky.app'
   DID_PATTERN = /\Adid:(?:plc:[a-z2-7]{24}|web:[a-zA-Z0-9._:%-]+)\z/
+  AI_ILLUSTRATION_TAG = 'AIイラスト'
 
   module_function
 
@@ -28,8 +29,19 @@ module PrivateBlueskyFeed
     enabled_for?(account) && Web::Setting.find_by(user: account.user)&.data&.fetch('privateBlueskyEnabled', true) != false
   end
 
+  def discovery_enabled?(account)
+    sync_enabled?(account) && Web::Setting.find_by(user: account.user)&.data&.fetch('privateBlueskyDiscoveryEnabled', false) == true
+  end
+
   def posts(account)
-    PrivateBlueskyPost.where(private_bluesky_source_id: sources(account).select(:id))
+    PrivateBlueskyPost.where(private_bluesky_source_id: sources(account).select(:id), hidden_at: nil, ai_illustration_tagged: true)
+  end
+
+  def ai_illustration_tagged?(record)
+    tags = Array(record['tags']) + Array(record['facets']).flat_map do |facet|
+      Array(facet['features']).filter_map { |feature| feature['tag'] }
+    end
+    tags.any? { |tag| tag.is_a?(String) && tag.unicode_normalize(:nfkc).delete_prefix('#').casecmp?(AI_ILLUSTRATION_TAG) }
   end
 
   def saved_posts(account)

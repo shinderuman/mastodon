@@ -18,6 +18,14 @@ class PrivateBlueskySyncService < BaseService
     known = previously_known && source.private_bluesky_posts.where(uri: entries.filter_map { |entry| entry.dig('post', 'uri') }).exists?
     next_cursor = page['cursor'].presence
     next_cursor = nil if next_cursor == cursor
+    if source.import_since.present?
+      dates = entries.filter_map do |entry|
+        Time.iso8601(entry.dig('post', 'record', 'createdAt').to_s)
+      rescue ArgumentError
+        nil
+      end
+      next_cursor = nil if dates.present? && dates.max < source.import_since
+    end
     source.transaction do
       entries.each { |entry| import(entry) }
       if backfill || initial
@@ -50,12 +58,19 @@ class PrivateBlueskySyncService < BaseService
     match = post['uri'].to_s.match(%r{\Aat://#{Regexp.escape(@source.did)}/app\.bsky\.feed\.post/([A-Za-z0-9._~:-]+)\z})
     return unless match
 
+    unless PrivateBlueskyFeed.ai_illustration_tagged?(record)
+      @source.private_bluesky_posts.where(uri: post['uri'], ai_illustration_tagged: true).update_all(ai_illustration_tagged: false, updated_at: Time.current)
+      return
+    end
+
     labels = (Array(post['labels']) + Array(post.dig('author', 'labels'))).reject { |label| label['neg'] }.pluck('val')
     return if (labels & OMIT_LABELS).present?
 
     author = post['author']
     @source.update!(handle: author['handle'].to_s, display_name: author['displayName'].to_s, avatar_url: PrivateBlueskyFeed.image_url(author['avatar']))
     published_at = Time.iso8601(record['createdAt'])
+    return if @source.import_since.present? && published_at < @source.import_since
+
     entry_record = @source.private_bluesky_posts.find_or_initialize_by(uri: post['uri'])
     images = images_for(post['embed'])
     media_changed = entry_record.new_record? || entry_record.cid != post['cid'] || images.filter_map { |image| PrivateBlueskyFeed.image_url(image['fullsize']) } != entry_record.private_bluesky_media.pluck(:remote_url)
@@ -64,12 +79,14 @@ class PrivateBlueskySyncService < BaseService
       source_url: "https://bsky.app/profile/#{@source.did}/post/#{match[1]}",
       text: record['text'].to_s,
       published_at: published_at,
+      ai_illustration_tagged: true,
       sensitive: (labels & SENSITIVE_LABELS).present?
     )
     entry_record.save!
     sync_media(entry_record, images) if media_changed
   rescue ArgumentError, TypeError => e
     Rails.logger.warn("Private Bluesky invalid post for #{@source.did}: #{e.class}")
+    FeedApiErrorNotificationWorker.report("Bluesky 投稿データ取得エラー (#{@source.handle})", e, endpoint: API)
   end
 
   def images_for(embed)

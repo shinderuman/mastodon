@@ -14,6 +14,7 @@ module WebAppControllerConcern
     content_security_policy do |p|
       policy = ContentSecurityPolicy.new
       p.img_src(*p.img_src, "https://#{PrivateBlueskyFeed::CDN_HOST}") if PrivateBlueskyFeed.enabled_for?(current_account)
+      p.img_src(*p.img_src, 'https:') if TagDiscoveryConfig.authorized?(current_account) && TagDiscoveryConfig.exists?(owner: current_account)
 
       if policy.sso_host.present?
         p.form_action policy.sso_host, -> { "https://#{request.host}/auth/auth/" }

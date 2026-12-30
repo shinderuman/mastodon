@@ -49,11 +49,13 @@ export const messages = defineMessages({
   show: { id: 'column_header.show_settings', defaultMessage: 'Show settings' },
   hide: { id: 'column_header.hide_settings', defaultMessage: 'Hide settings' },
   back: { id: 'column_back_button.label', defaultMessage: 'Back' },
+  close: { id: 'lightbox.close', defaultMessage: 'Close' },
 });
 
 const BackButton: React.FC<{
   hasTitle: boolean;
-}> = ({ hasTitle }) => {
+  onClose?: () => void;
+}> = ({ hasTitle, onClose }) => {
   const history = useAppHistory();
   const intl = useIntl();
   const columnIndex = useColumnIndexContext();
@@ -68,17 +70,17 @@ const BackButton: React.FC<{
 
   return (
     <button
-      onClick={handleBackClick}
+      onClick={onClose ?? handleBackClick}
       className={classNames('column-header__back-button', {
         compact: hasTitle,
       })}
       id={!hasTitle ? getColumnSkipLinkId(columnIndex) : undefined}
-      aria-label={intl.formatMessage(messages.back)}
+      aria-label={intl.formatMessage(onClose ? messages.close : messages.back)}
       type='button'
     >
       <Icon
         id='chevron-left'
-        icon={ArrowBackIcon}
+        icon={onClose ? CloseIcon : ArrowBackIcon}
         className='column-back-button__icon'
       />
       {!hasTitle && (
@@ -99,6 +101,7 @@ export interface Props {
   multiColumn?: boolean;
   extraButton?: React.ReactNode;
   showBackButton?: boolean;
+  onClose?: () => void;
   placeholder?: boolean;
   appendContent?: React.ReactNode;
   collapseIssues?: boolean;
@@ -130,6 +133,7 @@ export const ColumnHeader: React.FC<Props> = ({
   multiColumn,
   extraButton,
   showBackButton,
+  onClose,
   placeholder,
   appendContent,
   collapseIssues,
@@ -276,9 +280,11 @@ export const ColumnHeader: React.FC<Props> = ({
 
   if (
     !pinned &&
-    ((multiColumn && history.location.state?.fromMastodon) || showBackButton)
+    ((multiColumn && history.location.state?.fromMastodon) ||
+      showBackButton ||
+      onClose)
   ) {
-    backButton = <BackButton hasTitle={!!title} />;
+    backButton = <BackButton hasTitle={!!title} onClose={onClose} />;
   }
 
   const standardContent = (

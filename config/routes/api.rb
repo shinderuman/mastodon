@@ -377,15 +377,24 @@ namespace :api, format: false do
     put 'tag_discovery/:column_uuid', to: 'tag_discovery#update'
     post 'tag_discovery/:column_uuid/probe', to: 'tag_discovery#probe'
     get 'tag_discovery/:column_uuid/history', to: 'tag_discovery#history'
+    get 'tag_discovery/:column_uuid/candidates', to: 'tag_discovery#candidates'
+    post 'tag_discovery/:column_uuid/candidates/:id/samples', to: 'tag_discovery#sample_candidate'
+    post 'tag_discovery/:column_uuid/candidates/:id/:decision', to: 'tag_discovery#review_candidate', constraints: { decision: /approve|exclude|defer|restore/ }
     get 'tag_discovery/:column_uuid/exclusions', to: 'tag_discovery#exclusions'
     post 'tag_discovery/:column_uuid/exclusions', to: 'tag_discovery#exclude'
     delete 'tag_discovery/:column_uuid/exclusions/:id', to: 'tag_discovery#unexclude'
     post 'private_bluesky/sources', to: 'private_bluesky#add_source'
     delete 'private_bluesky/sources/:id', to: 'private_bluesky#remove_source'
+    get 'private_bluesky/candidates', to: 'private_bluesky#candidates'
+    post 'private_bluesky/candidates/:id/samples', to: 'private_bluesky#sample_candidate'
+    post 'private_bluesky/candidates/:id/:decision', to: 'private_bluesky#review_candidate', constraints: { decision: /approve|exclude|defer|restore/ }
     get 'private_bluesky/posts', to: 'private_bluesky#posts', as: :private_bluesky_posts
+    get 'private_bluesky/hidden', to: 'private_bluesky#hidden'
     get 'private_bluesky/favourites', to: 'private_bluesky#favourites', as: :private_bluesky_favourites
     post 'private_bluesky/posts/:id/favourite', to: 'private_bluesky#favourite'
     post 'private_bluesky/posts/:id/unfavourite', to: 'private_bluesky#unfavourite'
+    post 'private_bluesky/posts/:id/hide', to: 'private_bluesky#hide'
+    post 'private_bluesky/posts/:id/unhide', to: 'private_bluesky#unhide'
     post 'private_bluesky/posts/:id/retry_media', to: 'private_bluesky#retry_media'
     resources :embeds, only: [:show]
     resources :push_subscriptions, only: [:create, :destroy, :update]

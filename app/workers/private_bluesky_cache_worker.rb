@@ -21,5 +21,8 @@ class PrivateBlueskyCacheWorker
 
       medium.save!
     end
+  rescue StandardError => e
+    FeedApiErrorNotificationWorker.report("Bluesky 画像取得エラー (#{id})", e, endpoint: medium&.remote_url)
+    raise
   end
 end

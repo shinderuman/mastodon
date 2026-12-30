@@ -9,6 +9,7 @@ export const PRIVATE_BLUESKY_FETCH_REQUEST = 'PRIVATE_BLUESKY_FETCH_REQUEST';
 export const PRIVATE_BLUESKY_FETCH_SUCCESS = 'PRIVATE_BLUESKY_FETCH_SUCCESS';
 export const PRIVATE_BLUESKY_FETCH_FAIL = 'PRIVATE_BLUESKY_FETCH_FAIL';
 export const PRIVATE_BLUESKY_SOURCES_UPDATE = 'PRIVATE_BLUESKY_SOURCES_UPDATE';
+export const PRIVATE_BLUESKY_POST_VISIBILITY_UPDATE = 'PRIVATE_BLUESKY_POST_VISIBILITY_UPDATE';
 
 export function fetchPrivateBlueskyPosts(expand = false) {
   return async (dispatch, getState) => {
@@ -51,6 +52,21 @@ export function removePrivateBlueskySource(sourceId) {
       void dispatch(fetchPrivateBlueskyPosts());
     } catch (error) {
       dispatch(showAlertForError(error));
+    }
+  };
+}
+
+export function setPrivateBlueskyPostHidden(id, hidden) {
+  return async (dispatch) => {
+    try {
+      const { data } = await api().post(`/api/web/private_bluesky/posts/${privateBlueskyNumericId(id)}/${hidden ? 'hide' : 'unhide'}`);
+      dispatch(importFetchedStatus(data));
+      dispatch({ type: PRIVATE_BLUESKY_POST_VISIBILITY_UPDATE, id, hidden });
+      void dispatch(fetchPrivateBlueskyPosts());
+      return true;
+    } catch (error) {
+      dispatch(showAlertForError(error));
+      return false;
     }
   };
 }

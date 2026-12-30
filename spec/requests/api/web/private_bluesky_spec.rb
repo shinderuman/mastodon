@@ -7,7 +7,7 @@ RSpec.describe 'Private Bluesky reader' do
   let(:did) { 'did:plc:mfnlko5bbxt7f4rqd2f5b3ax' }
   let!(:source) { PrivateBlueskySource.create!(account: owner.account, did: did, handle: 'example.bsky.social') }
   let!(:external_post) do
-    source.private_bluesky_posts.create!(uri: "at://#{did}/app.bsky.feed.post/abc", cid: 'cid', text: '<private text>', source_url: "https://bsky.app/profile/#{did}/post/abc", published_at: 1.hour.ago)
+    source.private_bluesky_posts.create!(uri: "at://#{did}/app.bsky.feed.post/abc", cid: 'cid', text: '<private text>', ai_illustration_tagged: true, source_url: "https://bsky.app/profile/#{did}/post/abc", published_at: 1.hour.ago)
   end
 
   around do |example|
@@ -85,6 +85,31 @@ RSpec.describe 'Private Bluesky reader' do
       expect(response.headers['Cache-Control']).to include('no-store')
       expect(response.parsed_body[:statuses].pluck(:id)).to eq([external_post.virtual_id])
       expect(response.parsed_body[:statuses].first[:content]).to include('&lt;private text&gt;')
+    end
+
+    it 'excludes pre-existing untagged posts from the feed while preserving saved posts' do
+      external_post.update!(ai_illustration_tagged: false, favourited_at: Time.current)
+      get '/api/web/private_bluesky/posts'
+      expect(response.parsed_body[:statuses]).to be_empty
+      get '/api/web/private_bluesky/favourites'
+      expect(response.parsed_body.pluck(:id)).to include(external_post.virtual_id)
+    end
+
+    it 'hides an individual post from the timeline without deleting the favourite and restores it explicitly' do
+      external_post.update!(favourited_at: Time.current)
+      post "/api/web/private_bluesky/posts/#{external_post.id}/hide"
+      expect(response).to have_http_status(200)
+      expect(external_post.reload.hidden_at).to be_present
+      get '/api/web/private_bluesky/posts'
+      expect(response.parsed_body[:statuses]).to be_empty
+      get '/api/web/private_bluesky/favourites'
+      expect(response.parsed_body.pluck(:id)).to include(external_post.virtual_id)
+      get '/api/web/private_bluesky/hidden'
+      expect(response.parsed_body[:items].pluck(:id)).to include(external_post.virtual_id)
+      post "/api/web/private_bluesky/posts/#{external_post.id}/unhide"
+      expect(external_post.reload.hidden_at).to be_nil
+      get '/api/web/private_bluesky/posts'
+      expect(response.parsed_body[:statuses].pluck(:id)).to include(external_post.virtual_id)
     end
 
     it 'stores and removes a local favourite without creating a Mastodon status' do

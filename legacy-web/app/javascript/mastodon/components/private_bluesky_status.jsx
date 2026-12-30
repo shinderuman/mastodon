@@ -1,14 +1,15 @@
 import { useState, useCallback } from 'react';
 import { useIntl } from 'react-intl';
 
-import MoreHorizIcon from '@/material-icons/400-24px/more_horiz.svg?react';
+import PersonRemoveIcon from '@/material-icons/400-24px/person_remove.svg?react';
 import StarIcon from '@/material-icons/400-24px/star-fill.svg?react';
 import StarBorderIcon from '@/material-icons/400-24px/star.svg?react';
+import VisibilityIcon from '@/material-icons/400-24px/visibility.svg?react';
+import VisibilityOffIcon from '@/material-icons/400-24px/visibility_off.svg?react';
 import { openModal } from 'mastodon/actions/modal';
-import { removePrivateBlueskySource, togglePrivateBlueskyFavourite } from 'mastodon/actions/private_bluesky';
+import { removePrivateBlueskySource, setPrivateBlueskyPostHidden, togglePrivateBlueskyFavourite } from 'mastodon/actions/private_bluesky';
 import { Avatar } from 'mastodon/components/avatar';
 import { ContentWarning } from 'mastodon/components/content_warning';
-import { Dropdown } from 'mastodon/components/dropdown_menu';
 import { Hotkeys } from 'mastodon/components/hotkeys';
 import { IconButton } from 'mastodon/components/icon_button';
 import { StatusMediaGallery } from 'mastodon/components/media_gallery';
@@ -55,9 +56,28 @@ export function PrivateBlueskyStatus({ id, deckPresentation = {} }) {
     if (status) window.open(status.get('url'), '_blank', 'noopener');
   }, [status]);
 
-  const removeSource = useCallback(() => {
-    if (source) void dispatch(removePrivateBlueskySource(source.id));
-  }, [dispatch, source]);
+  const removeSource = useCallback(async event => {
+    event?.stopPropagation();
+    if (!source || saving) return;
+    setSaving(true);
+    try {
+      await dispatch(removePrivateBlueskySource(source.id));
+    } finally {
+      setSaving(false);
+    }
+  }, [dispatch, source, saving]);
+
+  const hidden = status?.get('private_bluesky_hidden') === true;
+  const toggleHidden = useCallback(async event => {
+    event?.stopPropagation();
+    if (saving) return;
+    setSaving(true);
+    try {
+      await dispatch(setPrivateBlueskyPostHidden(id, !hidden));
+    } finally {
+      setSaving(false);
+    }
+  }, [dispatch, id, hidden, saving]);
 
   if (!status || !account) return null;
 
@@ -82,9 +102,6 @@ export function PrivateBlueskyStatus({ id, deckPresentation = {} }) {
             <a className='status__relative-time' href={status.get('url')} target='_blank' rel='noopener noreferrer' title='Bluesky'>
               <RelativeTimestamp timestamp={status.get('created_at')} />
             </a>
-            {source && <Dropdown items={[{ text: intl.formatMessage({ id: 'deck.private_bluesky.remove_account_from_post', defaultMessage: 'Stop importing this Bluesky account' }), action: removeSource }]} placement='bottom-end'>
-              <IconButton icon='ellipsis-h' iconComponent={MoreHorizIcon} title={intl.formatMessage({ id: 'status.more', defaultMessage: 'More' })} />
-            </Dropdown>}
           </div>
           {!deckPresentation.hidePostText && <ContentWarning status={status} expanded={expanded} onClick={() => setRevealed(value => !value)} />}
           {expanded && (
@@ -105,8 +122,10 @@ export function PrivateBlueskyStatus({ id, deckPresentation = {} }) {
             </>
           )}
           {!deckPresentation.hideActionBar && (
-            <div className='status__action-bar'>
-              <IconButton className='status__action-bar__button star-icon' active={favourited} title={favouriteLabel} icon='star' iconComponent={favourited ? StarIcon : StarBorderIcon} disabled={saving} onClick={toggleFavourite} />
+            <div className='status__action-bar status__action-bar--aligned'>
+              <div className='status__action-bar__button-wrapper status__action-bar__favourite'><IconButton className='status__action-bar__button star-icon' active={favourited} title={favouriteLabel} icon='star' iconComponent={favourited ? StarIcon : StarBorderIcon} disabled={saving} onClick={toggleFavourite} /></div>
+              <div className='status__action-bar__button-wrapper status__action-bar__hide'><IconButton className='status__action-bar__button' active={hidden} title={intl.formatMessage(hidden ? { id: 'deck.private_bluesky.unhide_post', defaultMessage: 'Show this Bluesky post' } : { id: 'deck.private_bluesky.hide_post', defaultMessage: 'Hide this Bluesky post' })} icon='visibility-off' iconComponent={hidden ? VisibilityIcon : VisibilityOffIcon} disabled={saving} onClick={toggleHidden} /></div>
+              <div className='status__action-bar__button-wrapper status__action-bar__last'><IconButton className='status__action-bar__button' title={intl.formatMessage({ id: 'deck.private_bluesky.remove_account_from_post', defaultMessage: 'Stop importing this Bluesky account' })} icon='person-remove' iconComponent={PersonRemoveIcon} disabled={saving || !source} onClick={removeSource} /></div>
             </div>
           )}
         </div>

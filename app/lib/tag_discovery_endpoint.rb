@@ -2,6 +2,7 @@
 
 class TagDiscoveryEndpoint
   HOST_PATTERN = /\A[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\z/i
+  OURT_IMAGE_LINK = %r{\Ahttps://ourt-ai\.work/image/([A-Za-z0-9_-]+)(?:[/?#].*)?\z}
   POST_LIMIT = 40
 
   attr_reader :host, :kind
@@ -26,6 +27,15 @@ class TagDiscoveryEndpoint
     nil
   end
 
+  def self.ourt_image_id(kind, entry)
+    urls = if kind == 'mastodon'
+             Nokogiri::HTML.fragment(entry['content'].to_s).css('a[href]').map { |anchor| anchor['href'] }
+           else
+             entry['text'].to_s.scan(%r{https://[^\s<>\[\]()"']+})
+           end
+    urls.filter_map { |url| OURT_IMAGE_LINK.match(url)&.[](1) }.first
+  end
+
   def initialize(host, kind: nil)
     @host = self.class.normalize_host(host)
     @kind = kind
@@ -37,12 +47,12 @@ class TagDiscoveryEndpoint
             elsif misskey_instance?
               'misskey'
             end
-    raise Mastodon::ValidationError, 'Unsupported server API' unless kind
+    raise Mastodon::ValidationError, 'Unsupported server API (Mastodon v2/v1 and Misskey meta)' unless kind
 
     posts(tag, limit: 1)
     kind
   rescue Mastodon::UnexpectedResponseError
-    raise Mastodon::ValidationError, 'Public tag API is unavailable on this server'
+    raise Mastodon::ValidationError, kind ? 'Public tag API is unavailable on this server' : 'Server API detection failed'
   end
 
   def posts(tag, cursor: nil, only_media: false, limit: POST_LIMIT)
@@ -65,6 +75,30 @@ class TagDiscoveryEndpoint
     profile['description'].to_s if profile.is_a?(Hash)
   end
 
+  def account_details(acct, identifier: nil)
+    username, domain = acct.split('@', 2)
+    if kind == 'mastodon'
+      if identifier.present?
+        request(:get, "/api/v1/accounts/#{Addressable::URI.encode_component(identifier, Addressable::URI::CharacterClasses::UNRESERVED)}")
+      else
+        request(:get, '/api/v1/accounts/lookup', query: { acct: domain == host ? username : acct })
+      end
+    elsif identifier.present?
+      request(:post, '/api/users/show', json: { userId: identifier })
+    else
+      request(:post, '/api/users/show', json: { username: username, host: domain == host ? nil : domain })
+    end
+  end
+
+  def account_posts(identifier, cursor: nil)
+    if kind == 'mastodon'
+      request(:get, "/api/v1/accounts/#{Addressable::URI.encode_component(identifier, Addressable::URI::CharacterClasses::UNRESERVED)}/statuses",
+              query: { limit: POST_LIMIT, exclude_reblogs: true, max_id: cursor }.compact)
+    else
+      request(:post, '/api/users/notes', json: { userId: identifier, includeRenotes: false, limit: 100, untilId: cursor }.compact)
+    end
+  end
+
   private
 
   def mastodon_instance?(path)
@@ -78,14 +112,21 @@ class TagDiscoveryEndpoint
   end
 
   def request(verb, path, query: nil, json: nil, optional: false)
+    TagDiscoveryRateLimit.check!(host, path)
     uri = Addressable::URI.parse("https://#{host}#{path}")
     uri.query_values = query if query.present?
     options = json ? { json: json } : {}
-    Request.new(verb, uri.to_s, **options).perform do |response|
-      return nil if optional && [400, 404, 405].include?(response.code)
-      raise Mastodon::UnexpectedResponseError, response unless response.code == 200
+    FeedApiErrorNotificationWorker.with_request(verb, uri) do
+      Request.new(verb, uri.to_s, **options).perform do |response|
+        if response.code == 429
+          TagDiscoveryRateLimit.limited!(host, response)
+          Rails.logger.warn("Tag discovery API #{host}#{path}: HTTP 429, Retry-After=#{response.headers['Retry-After']}")
+        end
+        return nil if optional && [400, 404, 405].include?(response.code)
+        raise Mastodon::UnexpectedResponseError, response unless response.code == 200
 
-      JSON.parse(response.body.to_s)
+        JSON.parse(response.body.to_s)
+      end
     end
   rescue JSON::ParserError
     return nil if optional

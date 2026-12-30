@@ -24,6 +24,7 @@ class PrivateBlueskyStatus
       content: simple_format(@post.text),
       private_bluesky_text: @post.text,
       private_bluesky_did: @source.did,
+      private_bluesky_hidden: @post.hidden_at.present?,
       replies_count: 0,
       reblogs_count: 0,
       favourites_count: 0,
@@ -34,7 +35,7 @@ class PrivateBlueskyStatus
       muted: false,
       pinned: false,
       account: account_json,
-      media_attachments: @post.private_bluesky_media.map { |media| attachment_json(media) },
+      media_attachments: media_attachments,
       mentions: [],
       tags: [],
       emojis: [],
@@ -45,6 +46,10 @@ class PrivateBlueskyStatus
       poll: nil,
       quote: nil,
     }
+  end
+
+  def media_attachments
+    @post.private_bluesky_media.map { |media| attachment_json(media) }
   end
 
   private

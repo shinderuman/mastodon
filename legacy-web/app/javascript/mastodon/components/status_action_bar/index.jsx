@@ -15,6 +15,7 @@ import ReplyIcon from '@/material-icons/400-24px/reply.svg?react';
 import ReplyAllIcon from '@/material-icons/400-24px/reply_all.svg?react';
 import StarIcon from '@/material-icons/400-24px/star-fill.svg?react';
 import StarBorderIcon from '@/material-icons/400-24px/star.svg?react';
+import VisibilityOffIcon from '@/material-icons/400-24px/visibility_off.svg?react';
 import { identityContextPropShape, withIdentity } from 'mastodon/identity_context';
 import { PERMISSION_MANAGE_USERS, PERMISSION_MANAGE_FEDERATION } from 'mastodon/permissions';
 import { WithRouterPropTypes } from 'mastodon/utils/react_router';
@@ -388,20 +389,25 @@ class StatusActionBar extends ImmutablePureComponent {
     const shouldShowQuoteRemovalHint = isQuotingMe && contextType === 'notifications';
 
     return (
-      <div className='status__action-bar'>
+      <div className='status__action-bar status__action-bar--aligned'>
         <div className='status__action-bar__button-wrapper'>
           <IconButton className='status__action-bar__button' title={replyTitle} icon={isReply ? 'reply' : replyIcon} iconComponent={isReply ? ReplyIcon : replyIconComponent} onClick={this.handleReplyClick} counter={status.get('replies_count')} />
         </div>
         <div className='status__action-bar__button-wrapper'>
           <BoostButton status={status} counters={withCounters} />
         </div>
-        <div className='status__action-bar__button-wrapper'>
+        <div className='status__action-bar__button-wrapper status__action-bar__favourite'>
           <IconButton className='status__action-bar__button star-icon' animate active={status.get('favourited')} title={favouriteTitle} icon='star' iconComponent={status.get('favourited') ? StarIcon : StarBorderIcon} onClick={this.handleFavouriteClick} counter={withCounters ? status.get('favourites_count') : undefined} />
         </div>
-        <div className='status__action-bar__button-wrapper'>
+        <div className='status__action-bar__button-wrapper status__action-bar__bookmark'>
           <IconButton className='status__action-bar__button bookmark-icon' disabled={!signedIn} active={status.get('bookmarked')} title={bookmarkTitle} icon='bookmark' iconComponent={status.get('bookmarked') ? BookmarkIcon : BookmarkBorderIcon} onClick={this.handleBookmarkClick} />
         </div>
-        <RemoveQuoteHint className='status__action-bar__button-wrapper' canShowHint={shouldShowQuoteRemovalHint}>
+        {signedIn && this.props.onAddFilter && (
+          <div className='status__action-bar__button-wrapper status__action-bar__hide'>
+            <IconButton className='status__action-bar__button' title={intl.formatMessage(messages.filter)} icon='visibility-off' iconComponent={VisibilityOffIcon} onClick={this.handleFilterClick} />
+          </div>
+        )}
+        <RemoveQuoteHint className='status__action-bar__button-wrapper status__action-bar__last' canShowHint={shouldShowQuoteRemovalHint}>
           {(dismissQuoteHint) => (
             <Dropdown
               scrollKey={scrollKey}

@@ -1,0 +1,68 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe PrivateBlueskyDiscoveryService do
+  let(:account) { Fabricate(:account) }
+  let(:state) { PrivateBlueskyDiscoveryState.create!(account: account) }
+  let(:did) { 'did:plc:mfnlko5bbxt7f4rqd2f5b3ax' }
+  let(:other_did) { 'did:plc:mfnlko5bbxt7f4rqd2f5b3ay' }
+  let(:image) { { '$type' => 'app.bsky.embed.images#view', 'images' => [{ 'thumb' => 'https://cdn.bsky.app/thumb/example', 'fullsize' => 'https://cdn.bsky.app/full/example', 'alt' => 'Sample' }] } }
+
+  def entry(did, key, tags, date: Time.current, embed: image)
+    {
+      'post' => {
+        'uri' => "at://#{did}/app.bsky.feed.post/#{key}",
+        'author' => { 'did' => did, 'handle' => 'example.bsky.social' },
+        'record' => { '$type' => 'app.bsky.feed.post', 'text' => 'An English caption', 'tags' => tags, 'createdAt' => date.iso8601 },
+        'embed' => embed,
+      },
+    }
+  end
+
+  def stub_feed(entries, cursor: nil, from: nil)
+    stub_request(:get, described_class::API)
+      .with(query: { feed: described_class::FEED, limit: 100, cursor: from }.compact)
+      .to_return(status: 200, body: { feed: entries, cursor: cursor }.compact.to_json)
+  end
+
+  it 'discovers only the exact hashtag, regardless of language, and deduplicates image posts across pages' do
+    first = entry(did, 'first', ['AIイラスト'])
+    stub_feed([first, entry(other_did, 'other', ['AIイラスト初心者'])], cursor: 'next')
+    described_class.new.call(state)
+    expect(state.reload.backfill_cursor).to eq('next')
+    expect(PrivateBlueskyCandidate.where(account: account).pluck(:did)).to eq([did])
+
+    stub_feed([first, entry(did, 'second', ['aiイラスト']), entry(other_did, 'text', ['AIイラスト'], embed: nil)], from: 'next')
+    described_class.new.call(state)
+    expect(state.reload.backfill_complete?).to be(true)
+    expect(PrivateBlueskyCandidate.find_by!(account: account, did: did).private_bluesky_candidate_posts.count).to eq(2)
+    expect(PrivateBlueskyCandidate.find_by!(account: account, did: other_did).private_bluesky_candidate_posts).to be_empty
+    expect(PrivateBlueskySource.where(account: account)).to be_empty
+  end
+
+  it 'preserves exclusion and rejects posts with restricted labels' do
+    candidate = PrivateBlueskyCandidate.create!(account: account, did: did, state: 'excluded')
+    hidden = entry(other_did, 'hidden', ['AIイラスト'])
+    hidden['post']['labels'] = [{ 'val' => '!no-unauthenticated' }]
+    stub_feed([entry(did, 'visible', ['AIイラスト']), hidden])
+    described_class.new.call(state)
+    expect(candidate.reload.state).to eq('excluded')
+    expect(PrivateBlueskyCandidate.where(account: account).pluck(:did)).to eq([did])
+  end
+
+  it 'does not advance the recent scan checkpoint until all pages are processed' do
+    past = 1.hour.ago
+    state.update!(backfill_started_at: 1.day.ago, backfill_complete: true, last_recent_at: past)
+    stub_feed([entry(did, 'recent', ['AIイラスト'])], cursor: 'next')
+    described_class.new.call(state, recent: true)
+    expect(state.reload.recent_cursor).to eq('next')
+    expect(state.last_recent_at).to be_within(1.second).of(past)
+
+    stub_feed([entry(did, 'older', ['AIイラスト'], date: 2.hours.ago)], cursor: 'older', from: 'next')
+    started = state.recent_started_at
+    described_class.new.call(state, recent: true)
+    expect(state.reload.recent_cursor).to be_nil
+    expect(state.last_recent_at).to eq(started)
+  end
+end

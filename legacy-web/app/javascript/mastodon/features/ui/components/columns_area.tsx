@@ -3,6 +3,7 @@ import {
   cloneElement,
   forwardRef,
   useCallback,
+  useEffect,
   useMemo,
   useState,
 } from 'react';
@@ -11,6 +12,7 @@ import classNames from 'classnames';
 import { useLocation } from 'react-router-dom';
 
 import { useAppSelector } from '@/mastodon/store';
+import { useAppHistory } from 'mastodon/components/router';
 import { Footer } from 'mastodon/features/custom_homepage/components/footer';
 import { Header } from 'mastodon/features/custom_homepage/components/header';
 import { CollapsibleNavigationPanel } from 'mastodon/features/navigation_panel';
@@ -32,26 +34,34 @@ import {
   BookmarkedStatuses,
   ListTimeline,
   Directory,
+  GettingStarted,
+  PrivateBlueskyCandidates,
 } from '../util/async-components';
 import { useColumnsContext } from '../util/columns_context';
 import {
   ColumnIndexContext,
   DeckBlurContext,
   DeckColumnContext,
+  DeckReviewContext,
   DeckRouteContext,
   selectDeckColumns,
   selectDeckLayout,
 } from '../util/deck_context';
-import type { DeckSplitTarget } from '../util/deck_context';
+import type {
+  DeckReviewSelection,
+  DeckSplitTarget,
+} from '../util/deck_context';
 import {
   buildDeckLayout,
   DECK_ROUTE_COLUMN,
   deckGroupAnchor,
+  isRouteGroup,
   splitSlotKey,
 } from '../util/deck_layout';
 import type {
   DeckColumnDefinition,
   DeckColumnSplit,
+  DeckSlot,
 } from '../util/deck_layout';
 
 import Bundle from './bundle';
@@ -105,12 +115,9 @@ const DeckColumn: React.FC<{
   const [scrollPositions] = useState(() => new Map<string, boolean>());
   const [scrollPositionVersion, setScrollPositionVersion] = useState(0);
   const [pendingUnread, setPendingUnread] = useState(false);
-  const scrollPositionsChanged = useCallback(
-    () => {
-      setScrollPositionVersion((version) => version + 1);
-    },
-    [],
-  );
+  const scrollPositionsChanged = useCallback(() => {
+    setScrollPositionVersion((version) => version + 1);
+  }, []);
   const context = useMemo(
     () => ({
       uuid: column.uuid,
@@ -182,8 +189,40 @@ export const ColumnsArea = forwardRef<
     children: React.ReactElement | React.ReactElement[];
   }
 >(({ children, minimalShell, singleColumn }, ref) => {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const history = useAppHistory();
   const timelinePath = pathname.replace(/^\/deck(?=\/)/, '');
+  const directReview = useMemo<DeckReviewSelection | null>(() => {
+    if (singleColumn || minimalShell) return null;
+    const tagReview = /^\/tag_discovery\/([^/]+)\/candidates$/.exec(
+      timelinePath,
+    );
+    if (!tagReview && timelinePath !== '/bluesky/candidates') return null;
+    const state = new URLSearchParams(search).get('state');
+    return {
+      columnUuid: tagReview?.[1],
+      initialTab:
+        state === 'followed' || state === 'excluded' || state === 'deferred'
+          ? state
+          : 'pending',
+    };
+  }, [minimalShell, search, singleColumn, timelinePath]);
+  const [review, setReview] = useState<
+    (DeckReviewSelection & { version: number }) | null
+  >(() => directReview && { ...directReview, version: 0 });
+  const openReview = useCallback((selection: DeckReviewSelection) => {
+    setReview((previous) => ({
+      ...selection,
+      version: (previous?.version ?? 0) + 1,
+    }));
+  }, []);
+  useEffect(() => {
+    if (directReview) openReview(directReview);
+  }, [directReview, openReview]);
+  const closeReview = useCallback(() => {
+    setReview(null);
+    if (directReview) history.replace('/deck/getting-started');
+  }, [directReview, history]);
   const routeContext = useMemo(() => {
     if (
       !/^\/(?:home|timelines\/home|public(?:\/local|\/remote)?|tags\/[^/]+|(?:timelines\/)?lists\/\d+|favourites|bookmarks|notifications|conversations|timelines\/direct|links\/[^/]+|@[^/]+(?:\/with_replies|\/tagged(?:\/[^/]+)?)?|accounts\/\d+(?:\/with_replies)?)$/.test(
@@ -208,10 +247,16 @@ export const ColumnsArea = forwardRef<
   const renderComposePanel = !useBreakpoint('full');
   const columns = useAppSelector(selectDeckColumns);
   const layout = useAppSelector(selectDeckLayout);
-  const slots = useMemo(
-    () => buildDeckLayout(columns, layout),
-    [columns, layout],
-  );
+  const slots = useMemo(() => {
+    const currentSlots = buildDeckLayout(columns, layout);
+    if (!review) return currentSlots;
+    return currentSlots.flatMap<DeckSlot | { kind: 'review' }>((slot) =>
+      slot.kind === 'route' ||
+      (slot.kind === 'group' && isRouteGroup(slot.group))
+        ? [slot, { kind: 'review' }]
+        : [slot],
+    );
+  }, [columns, layout, review]);
   const [splitElements, setSplitElements] = useState(
     () => new Map<string, HTMLElement>(),
   );
@@ -304,6 +349,8 @@ export const ColumnsArea = forwardRef<
       columnIndices.set(splitSlotKey(slot.uuid, slot.index), nextIndex++);
     } else if (slot.kind === 'route') {
       columnIndices.set('route', nextIndex++);
+    } else if (slot.kind === 'review') {
+      columnIndices.set('review', nextIndex++);
     }
   }
 
@@ -314,8 +361,20 @@ export const ColumnsArea = forwardRef<
     >
       <DeckRouteContext.Provider value>
         <DeckColumnContext.Provider value={routeContext}>
-          {Children.map(children, (child) =>
-            cloneElement(child, { multiColumn: true }),
+          {directReview ? (
+            <Bundle
+              fetchComponent={GettingStarted}
+              loading={renderLoading('ROUTE')}
+              error={ErrorComponent}
+            >
+              {(Component: FetchedComponent) => (
+                <Component multiColumn params={null} />
+              )}
+            </Bundle>
+          ) : (
+            Children.map(children, (child) =>
+              cloneElement(child, { multiColumn: true }),
+            )
           )}
         </DeckColumnContext.Provider>
       </DeckRouteContext.Provider>
@@ -350,50 +409,83 @@ export const ColumnsArea = forwardRef<
 
   return (
     <DeckBlurContext.Provider value={blurContext}>
-      <main
-        className={classNames('columns-area', { unscrollable: isModalOpen })}
-        ref={ref}
-        tabIndex={isModalOpen ? undefined : 0}
-        onMouseDownCapture={preventDeckControlFocusScroll}
-        onClickCapture={preserveDeckPositionOnClick}
-      >
-        {slots.map((slot) => {
-          switch (slot.kind) {
-            case 'column':
-              return renderColumn(slot.uuid);
-            case 'group': {
-              const { top, bottom, topPercent } = slot.group;
-              const compose = columns.some(
-                (column) =>
-                  column.id === 'COMPOSE' &&
-                  [top, bottom].includes(column.uuid),
-              );
-              return (
-                <div
-                  key={`group:${deckGroupAnchor(slot.group)}`}
-                  className={classNames('deck-column-group', {
-                    'deck-column-group--compose': compose,
-                  })}
-                  style={{
-                    gridTemplateRows: `minmax(0, ${topPercent}fr) minmax(0, ${100 - topPercent}fr)`,
-                  }}
-                >
-                  {renderColumn(top)}
-                  {renderColumn(bottom)}
-                </div>
-              );
+      <DeckReviewContext.Provider value={openReview}>
+        <main
+          className={classNames('columns-area', { unscrollable: isModalOpen })}
+          ref={ref}
+          tabIndex={isModalOpen ? undefined : 0}
+          onMouseDownCapture={preventDeckControlFocusScroll}
+          onClickCapture={preserveDeckPositionOnClick}
+        >
+          {slots.map((slot) => {
+            switch (slot.kind) {
+              case 'column':
+                return renderColumn(slot.uuid);
+              case 'group': {
+                const { top, bottom, topPercent } = slot.group;
+                const compose = columns.some(
+                  (column) =>
+                    column.id === 'COMPOSE' &&
+                    [top, bottom].includes(column.uuid),
+                );
+                return (
+                  <div
+                    key={`group:${deckGroupAnchor(slot.group)}`}
+                    className={classNames('deck-column-group', {
+                      'deck-column-group--compose': compose,
+                    })}
+                    style={{
+                      gridTemplateRows: `minmax(0, ${topPercent}fr) minmax(0, ${100 - topPercent}fr)`,
+                    }}
+                  >
+                    {renderColumn(top)}
+                    {renderColumn(bottom)}
+                  </div>
+                );
+              }
+              case 'split': {
+                const key = splitSlotKey(slot.uuid, slot.index);
+                return (
+                  <SplitSlot key={key} slotKey={key} register={registerSplit} />
+                );
+              }
+              case 'route':
+                return renderRoute();
+              case 'review':
+                return (
+                  review && (
+                    <ColumnIndexContext.Provider
+                      key={`review:${review.version}`}
+                      value={columnIndices.get('review') ?? 1}
+                    >
+                      <Bundle
+                        fetchComponent={PrivateBlueskyCandidates}
+                        loading={renderLoading('REVIEW')}
+                        error={ErrorComponent}
+                      >
+                        {(
+                          Component: React.FC<{
+                            multiColumn: boolean;
+                            params: { columnUuid?: string };
+                            initialTab?: DeckReviewSelection['initialTab'];
+                            onClose: () => void;
+                          }>,
+                        ) => (
+                          <Component
+                            multiColumn
+                            params={{ columnUuid: review.columnUuid }}
+                            initialTab={review.initialTab}
+                            onClose={closeReview}
+                          />
+                        )}
+                      </Bundle>
+                    </ColumnIndexContext.Provider>
+                  )
+                );
             }
-            case 'split': {
-              const key = splitSlotKey(slot.uuid, slot.index);
-              return (
-                <SplitSlot key={key} slotKey={key} register={registerSplit} />
-              );
-            }
-            case 'route':
-              return renderRoute();
-          }
-        })}
-      </main>
+          })}
+        </main>
+      </DeckReviewContext.Provider>
     </DeckBlurContext.Provider>
   );
 });

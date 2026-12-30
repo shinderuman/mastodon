@@ -30,6 +30,10 @@ export function HashtagTimeline () {
   return import('../../hashtag_timeline');
 }
 
+export function PrivateBlueskyCandidates () {
+  return import('../../private_bluesky_candidates');
+}
+
 export function DirectTimeline() {
   return import('../../direct_timeline');
 }

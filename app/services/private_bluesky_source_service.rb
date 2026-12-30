@@ -11,7 +11,10 @@ class PrivateBlueskySourceService < BaseService
     uri.query_values = { actor: handle }
     profile = PrivateBlueskyApi.get(uri) do |response|
       raise Mastodon::ValidationError, 'Bluesky account not found' if [400, 404].include?(response.code)
-      raise Mastodon::ValidationError, 'Bluesky API is temporarily rate limited' if response.code == 429
+      if response.code == 429
+        FeedApiErrorNotificationWorker.report('Bluesky アカウント追加エラー', Mastodon::UnexpectedResponseError.new(response), endpoint: API, target: handle)
+        raise Mastodon::ValidationError, 'Bluesky API is temporarily rate limited'
+      end
       raise Mastodon::UnexpectedResponseError, response unless response.code == 200
 
       JSON.parse(response.body.to_s)
@@ -19,9 +22,19 @@ class PrivateBlueskySourceService < BaseService
     did = profile['did'].to_s
     raise Mastodon::ValidationError, 'Invalid Bluesky DID' unless did.match?(PrivateBlueskyFeed::DID_PATTERN)
 
-    source = PrivateBlueskySource.find_or_create_by!(account: account, did: did)
-    source.update!(active: true, handle: profile['handle'], display_name: profile['displayName'].to_s, avatar_url: PrivateBlueskyFeed.image_url(profile['avatar']))
-    source
+    PrivateBlueskyCandidate.transaction do
+      candidate = PrivateBlueskyCandidate.find_or_create_by!(account: account, did: did)
+      candidate.with_lock do
+        source = PrivateBlueskySource.find_or_initialize_by(account: account, did: did)
+        source.update!(active: true, handle: profile['handle'], display_name: profile['displayName'].to_s, avatar_url: PrivateBlueskyFeed.image_url(profile['avatar']))
+        candidate.update!(state: 'followed', deferred_at: nil, review_tier: nil, handle: source.handle, display_name: source.display_name,
+                          avatar_url: source.avatar_url, description: profile['description'].to_s, profile_checked_at: Time.current)
+        source
+      end
+    end
+  rescue Mastodon::UnexpectedResponseError, Mastodon::HostValidationError, JSON::ParserError, *Mastodon::HTTP_CONNECTION_ERRORS => e
+    FeedApiErrorNotificationWorker.report('Bluesky アカウント追加エラー', e, endpoint: API, target: handle)
+    raise
   end
 
   private

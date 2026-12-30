@@ -59,6 +59,16 @@ export const DeckSplitViewContext = createContext<number | null>(null);
 export const ColumnIndexContext = createContext(1);
 export const DeckRouteContext = createContext(false);
 
+export type DeckReviewTab = 'pending' | 'deferred' | 'followed' | 'excluded';
+export interface DeckReviewSelection {
+  columnUuid?: string;
+  initialTab?: DeckReviewTab;
+}
+
+export const DeckReviewContext = createContext<
+  ((selection: DeckReviewSelection) => void) | null
+>(null);
+
 export const useDeckColumn = () => useContext(DeckColumnContext);
 export const useDeckSplitView = () => useContext(DeckSplitViewContext);
 export const useColumnIndexContext = () => useContext(ColumnIndexContext);

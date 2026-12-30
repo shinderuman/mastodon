@@ -8,6 +8,11 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
   before_action :set_config
   before_action :private_response!
 
+  rescue_from TagDiscoveryRateLimit::CoolingDown do |error|
+    response.headers['Retry-After'] = [(error.retry_at - Time.current).ceil, 1].max.to_s
+    render json: { error: error.message }, status: 429
+  end
+
   def show
     render_config
   end
@@ -57,6 +62,56 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
     render_records(@config.accounts_for_following.where(excluded: true))
   end
 
+  def candidates
+    require_saved_config!
+    view = params[:state].presence || 'pending'
+    scope = @config.accounts_for_following
+    scopes = { 'pending' => scope.review_pending.where(deferred_at: nil), 'deferred' => scope.review_pending.where.not(deferred_at: nil), 'followed' => scope.review_approved, 'excluded' => scope.where(excluded: true) }
+    raise Mastodon::ValidationError, 'Invalid candidate state' unless scopes.key?(view)
+
+    counts = scopes.transform_values(&:count)
+    tier_counts = %w(deferred excluded).index_with { |key| FollowReviewTier.counts(scopes.fetch(key), key) }
+    selected_scope = scopes.fetch(view)
+    selected_scope = FollowReviewTier.filter(selected_scope, FollowReviewTier.parse(params[:tier]), view) if params[:tier].present? && %w(deferred excluded).include?(view)
+    total = selected_scope.count
+
+    @review_conditions_by_id = TagDiscoveryConfig.where(owner: @config.owner, follow_account: @config.follow_account).to_h { |config| [config.id, config.tag_conditions] }
+    recent = TagDiscoveryReviewPost.for_discovery_configs(@review_conditions_by_id).where(published_at: 7.days.ago..).group(:tag_discovery_account_id)
+                                   .select('tag_discovery_account_id, COUNT(*) AS image_count, MAX(published_at) AS last_post_at')
+    page_scope = selected_scope.joins("LEFT JOIN (#{recent.to_sql}) AS recent_images ON recent_images.tag_discovery_account_id = tag_discovery_accounts.id")
+                     .select('tag_discovery_accounts.*, COALESCE(recent_images.image_count, 0) AS image_count, recent_images.last_post_at')
+    page_scope = page_scope.order(:deferred_at) if view == 'deferred'
+    page_scope = page_scope.order(Arel.sql('image_count DESC')) unless params[:order] == 'recent'
+    page_scope = page_scope.order(Arel.sql('last_post_at DESC NULLS LAST'), :id)
+    include_posts = params.key?(:include_posts) ? truthy_param?(:include_posts) : %w(pending deferred).include?(view)
+    offset = [params[:offset].to_i, 0].max
+    limit = limit_param(20, 50)
+    page = params[:candidate_id].present? ? page_scope.where(id: params[:candidate_id]).limit(1) : page_scope.offset(offset).limit(limit)
+    page = page.includes(:target_account, :follow_account).to_a
+    render json: { counts: counts, tier_counts: tier_counts, total: total, items: page.map { |record| review_json(record, include_posts) },
+                   next_offset: offset + page.size < total ? offset + page.size : nil,
+                   collecting: %w(pending deferred).include?(view) && page.any? { |record| record.review_sampled_at.nil? } }
+  end
+
+  def sample_candidate
+    require_saved_config!
+    candidate = @config.accounts_for_following.find(params[:id])
+    render json: { status: FollowReviewSamples.request('fediverse', candidate.id, manual: truthy_param?(:manual)) }
+  end
+
+  def review_candidate
+    require_saved_config!
+    record = @config.accounts_for_following.find(params[:id])
+    service = TagDiscoveryReviewService.new
+    case params[:decision]
+    when 'approve' then service.approve(record)
+    when 'exclude' then service.exclude(record, FollowReviewTier.parse(params[:tier], default: 1))
+    when 'defer' then service.defer(record, FollowReviewTier.parse(params[:tier], default: 3))
+    when 'restore' then service.restore(record)
+    end
+    render_empty
+  end
+
   def exclude
     require_saved_config!
     acct = TagDiscoveryEndpoint.normalize_acct(params[:acct])
@@ -67,20 +122,14 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
       item.state = 'skipped'
       item.excluded = true
     end
-    record.with_lock { record.update!(excluded: true) }
+    TagDiscoveryReviewService.new.exclude(record)
     render json: record_json(record)
   end
 
   def unexclude
     require_saved_config!
     record = @config.accounts_for_following.where(excluded: true).find(params[:id])
-    record.with_lock do
-      if record.source_host.nil? && record.followed_at.nil?
-        record.destroy!
-      else
-        record.update!(excluded: false)
-      end
-    end
+    TagDiscoveryReviewService.new.restore(record)
     render_empty
   end
 
@@ -121,6 +170,7 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
       tag_mode: @config.tag_mode,
       custom_tags: @config.custom_tags,
       sources: sources,
+      review_pending_count: @config.persisted? ? @config.accounts_for_following.review_pending.where(deferred_at: nil).count : 0,
     }
   end
 
@@ -133,5 +183,33 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
 
   def record_json(record)
     { id: record.id.to_s, acct: record.acct, source_host: record.source_host, followed_at: record.followed_at, excluded: record.excluded? }
+  end
+
+  def review_json(record, include_posts)
+    target = record.target_account
+    profile = record.review_profile
+    relationship = if target && record.follow_account.following?(target)
+                     'following'
+                   elsif target && record.follow_account.requested?(target)
+                     'requested'
+                   else
+                     'none'
+                   end
+    posts = if include_posts
+              record.tag_discovery_review_posts.matching_tags(@review_conditions_by_id[record.tag_discovery_config_id]).order(published_at: :desc, id: :desc).map do |post|
+                { uri: post.uri, url: post.url, published_at: post.published_at, images: post.images, ourt_image_id: post.ourt_image_id }
+              end
+            else
+              []
+            end
+    username, domain = record.acct.split('@', 2)
+    { id: record.id.to_s, review_tier: record.review_tier, sample_status: include_posts ? FollowReviewSamples.status('fediverse', record.id) : nil, handle: record.acct,
+      profile_url: profile['profile_url'].presence || TagDiscoveryReviewSampleService.public_url(target&.url) || "https://#{domain}/@#{username}",
+      display_name: profile['display_name'].presence || target&.display_name.to_s,
+      avatar_url: profile['avatar_url'].presence || TagDiscoveryReviewSampleService.public_url(target&.avatar_remote_url),
+      description: profile['description'].presence || ActionView::Base.full_sanitizer.sanitize(target&.note.to_s),
+      image_count: record.read_attribute(:image_count).to_i, last_post_at: record.read_attribute(:last_post_at),
+      source_host: record.source_host, relationship: relationship, previously_followed: record.followed_at.present?,
+      muted: target.present? && current_account.muting?(target), follow_state: record.state, posts: posts }
   end
 end

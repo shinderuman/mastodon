@@ -1800,6 +1800,39 @@ body > [data-popper-placement] {
   margin-top: 16px;
 }
 
+.status__action-bar--aligned {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0;
+  justify-items: center;
+
+  > .status__action-bar__button-wrapper {
+    display: flex;
+    align-items: center;
+  }
+
+  > :first-child:not(.status__action-bar__favourite) {
+    justify-self: start;
+  }
+
+  > .status__action-bar__favourite {
+    grid-column: 4;
+  }
+
+  > .status__action-bar__bookmark {
+    grid-column: 5;
+  }
+
+  > .status__action-bar__hide {
+    grid-column: 6;
+  }
+
+  > .status__action-bar__last {
+    grid-column: 7;
+    justify-self: end;
+  }
+}
+
 .detailed-status__action-bar-dropdown {
   flex: 1 1 auto;
   display: flex;
@@ -3240,6 +3273,294 @@ a.account__display-name {
 
   span {
     overflow-wrap: anywhere;
+  }
+}
+
+.private-bluesky-discovery-tag {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.private-bluesky-review-link {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.private-bluesky-review {
+  .layout-multiple-columns & {
+    width: min(1200px, calc(100vw - 20px));
+  }
+
+  &__body {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  &__count {
+    color: var(--color-text-brand);
+    margin-inline-start: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    font-size: 13px;
+
+    > span {
+      margin-inline-end: auto;
+      color: var(--color-text-secondary);
+    }
+
+    label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    select {
+      border: 1px solid var(--color-border-primary);
+      background: var(--color-bg-secondary);
+      color: var(--color-text-primary);
+      font: inherit;
+      border-radius: 4px;
+      padding: 6px;
+    }
+  }
+
+  &__toolbar--review {
+    box-sizing: border-box;
+    min-height: 56px;
+  }
+
+  &__navigation,
+  &__list-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  &__navigation {
+    font-variant-numeric: tabular-nums;
+
+    button {
+      font-size: 20px;
+      min-width: 24px;
+    }
+  }
+
+  &__view {
+    min-width: 92px;
+  }
+
+  &__list-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    color: var(--color-text-secondary);
+  }
+
+  &__candidate {
+    display: grid;
+    grid-template-columns: minmax(0, 230px) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+    padding: 0 16px 16px;
+  }
+
+  &__account {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    color: var(--color-text-primary);
+    text-decoration: none;
+
+    img {
+      flex: 0 0 auto;
+      object-fit: cover;
+      border-radius: 6px;
+    }
+
+    span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    small {
+      display: block;
+      font-size: 13px;
+      color: var(--color-text-secondary);
+    }
+  }
+
+  &__description {
+    margin: 12px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  &__tag {
+    display: inline-block;
+    border-radius: 4px;
+    background: var(--color-bg-secondary);
+    color: var(--color-text-brand);
+    padding: 4px 8px;
+    margin-top: 10px;
+  }
+
+  &__activity {
+    font-weight: 600;
+    margin: 10px 0;
+  }
+
+  &__last {
+    color: var(--color-text-secondary);
+    font-size: 13px;
+  }
+
+  &__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--color-border-primary);
+
+    button {
+      min-width: 0;
+      height: 36px;
+      padding-inline: 4px;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+
+    button[aria-pressed='true'].button-secondary {
+      background: var(--color-bg-secondary);
+      border-color: var(--color-text-brand);
+      box-shadow: inset 0 0 0 1px var(--color-text-brand);
+    }
+  }
+
+  &__approve {
+    grid-column: 1 / -1;
+  }
+
+  &__sample-action {
+    width: 100%;
+    margin-bottom: 16px;
+  }
+
+  &__gallery {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 8px;
+
+    > .empty-column-indicator {
+      grid-column: 1 / -1;
+    }
+  }
+
+  &__post {
+    border: 1px solid var(--color-border-primary);
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--color-bg-secondary);
+
+    button {
+      position: relative;
+      width: 100%;
+      display: block;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    img {
+      width: 100%;
+      aspect-ratio: 1.15;
+      object-fit: cover;
+      display: block;
+    }
+
+    a {
+      display: block;
+      padding: 6px 8px;
+      color: var(--color-text-secondary);
+      font-size: 12px;
+    }
+  }
+
+  &__media-count {
+    position: absolute;
+    inset-inline-end: 6px;
+    bottom: 6px;
+    padding: 3px 6px;
+    border-radius: 4px;
+    background: var(--color-bg-primary);
+    color: var(--color-text-primary);
+  }
+
+  &__post a.private-bluesky-review__ourt-link {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1.15;
+    text-align: center;
+  }
+
+  &__preview {
+    img {
+      display: block;
+      width: 100%;
+      max-height: 70vh;
+      object-fit: contain;
+    }
+  }
+
+  &__preview-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 10px 0;
+
+    a {
+      color: var(--color-text-brand);
+    }
+  }
+
+  &__list {
+    padding: 0 16px 12px;
+  }
+
+  &__list-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--color-border-primary);
+  }
+
+  @media screen and (width <= 920px) {
+    &__candidate {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media screen and (width <= 600px) {
+    &__gallery {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 }
 

@@ -9,6 +9,9 @@ export const selectPrivateBlueskySources = state => state.getIn(['status_lists',
 /** @param {import('mastodon/store').RootState} state */
 export const selectPrivateBlueskyEnabled = state => state.getIn(['settings', 'privateBlueskyEnabled'], privateBlueskySources.length > 0) === true;
 
+/** @param {import('mastodon/store').RootState} state */
+export const selectPrivateBlueskyDiscoveryEnabled = state => state.getIn(['settings', 'privateBlueskyDiscoveryEnabled'], false) === true;
+
 /** @param {import('mastodon/store').RootState} state
  *  @returns {import('immutable').List<string>}
  */

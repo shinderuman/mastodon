@@ -52,6 +52,7 @@ import {
   Favourites,
   DirectTimeline,
   HashtagTimeline,
+  PrivateBlueskyCandidates,
   Notifications,
   NotificationRequests,
   NotificationRequest,
@@ -186,6 +187,8 @@ class SwitchingColumnsArea extends PureComponent {
             <WrappedRoute path='/public/remote' exact component={Firehose} componentParams={{ feedType: 'public:remote' }} content={children} />
             <WrappedRoute path={['/conversations', '/timelines/direct']} component={DirectTimeline} content={children} />
             <WrappedRoute path='/tags/:id' component={HashtagTimeline} content={children} />
+            <WrappedRoute path='/bluesky/candidates' component={PrivateBlueskyCandidates} content={children} />
+            <WrappedRoute path='/tag_discovery/:columnUuid/candidates' component={PrivateBlueskyCandidates} content={children} />
             <WrappedRoute path='/links/:url' component={LinkTimeline} content={children} />
             <WrappedRoute path='/lists/new' component={ListEdit} content={children} />
             <WrappedRoute path='/lists/:id/edit' component={ListEdit} content={children} />
