@@ -11,8 +11,10 @@ import { useDeckColumnLabel } from '../util/deck_column_labels';
 import { selectDeckColumns, selectDeckLayout } from '../util/deck_context';
 import {
   canSplitColumn,
+  DECK_ROUTE_COLUMN,
   deckGroupAnchor,
   defaultSplit,
+  isRouteGroup,
   normalizeDeckLayout,
 } from '../util/deck_layout';
 import type { DeckLayout, DeckColumnSplit } from '../util/deck_layout';
@@ -31,6 +33,9 @@ export const DeckColumnSettings: React.FC<{
   );
   const split = layout.splits[uuid];
   const partner = group ? (group.top === uuid ? group.bottom : group.top) : '';
+  const routeEligible =
+    uuid !== DECK_ROUTE_COLUMN &&
+    (partner === DECK_ROUTE_COLUMN || !layout.groups.some(isRouteGroup));
   const eligibleColumns = columns.filter((column) => {
     const otherSplit = layout.splits[column.uuid];
     return (
@@ -162,6 +167,14 @@ export const DeckColumnSettings: React.FC<{
               {columnLabel(column)}
             </option>
           ))}
+          {routeEligible && (
+            <option value={DECK_ROUTE_COLUMN}>
+              <FormattedMessage
+                id='deck.swap.route'
+                defaultMessage='Current view'
+              />
+            </option>
+          )}
         </select>
       </label>
       {group && (

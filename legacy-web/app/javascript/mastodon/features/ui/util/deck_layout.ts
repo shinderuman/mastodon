@@ -4,6 +4,9 @@ export interface DeckColumnDefinition {
   params?: { id?: string; other?: Record<string, unknown> } | null;
 }
 
+// The unpinned, current route has a stable layout identity even as its content changes.
+export const DECK_ROUTE_COLUMN = 'route';
+
 export interface DeckColumnGroup {
   top: string;
   bottom: string;
@@ -67,8 +70,14 @@ export const defaultSplit = (uuid: string): DeckColumnSplit => ({
   sourceAtEnd: false,
 });
 
-export const deckGroupAnchor = (group: DeckColumnGroup) =>
-  group.anchor === group.bottom ? group.bottom : group.top;
+export const deckGroupAnchor = (group: DeckColumnGroup) => {
+  if (group.top === DECK_ROUTE_COLUMN) return group.bottom;
+  if (group.bottom === DECK_ROUTE_COLUMN) return group.top;
+  return group.anchor === group.bottom ? group.bottom : group.top;
+};
+
+export const isRouteGroup = (group: DeckColumnGroup) =>
+  group.top === DECK_ROUTE_COLUMN || group.bottom === DECK_ROUTE_COLUMN;
 
 const otherGroupMember = (group: DeckColumnGroup) =>
   deckGroupAnchor(group) === group.top ? group.bottom : group.top;
@@ -78,14 +87,15 @@ export function normalizeDeckLayout(
   layout?: Partial<DeckLayout>,
 ): DeckLayout {
   const ids = new Set(columns.map((column) => column.uuid));
+  const groupIds = new Set([...ids, DECK_ROUTE_COLUMN]);
   const groups: DeckColumnGroup[] = [];
   const grouped = new Set<string>();
   const splits: DeckLayout['splits'] = {};
 
   for (const group of layout?.groups ?? []) {
     if (
-      !ids.has(group.top) ||
-      !ids.has(group.bottom) ||
+      !groupIds.has(group.top) ||
+      !groupIds.has(group.bottom) ||
       group.top === group.bottom ||
       grouped.has(group.top) ||
       grouped.has(group.bottom)
@@ -122,9 +132,11 @@ export function normalizeDeckLayout(
 
   const normalized: DeckLayout = { groups, splits };
   const routeAfter = layout?.routeAfter;
+  const routeGroup = groups.find(isRouteGroup);
   if (
     routeAfter &&
     (routeAfter === 'start' ||
+      (routeGroup && routeAfter === `column:${deckGroupAnchor(routeGroup)}`) ||
       deckSwapTargets(columns, normalized).some(
         ({ key }) => key === routeAfter,
       ))
@@ -142,7 +154,10 @@ export function normalizeDeckLayout(
       if (
         (first === 'route' || second === 'route') &&
         swappedRouteAfter &&
-        (swappedRouteAfter === 'start' || targets.has(swappedRouteAfter))
+        (swappedRouteAfter === 'start' ||
+          (routeGroup &&
+            swappedRouteAfter === `column:${deckGroupAnchor(routeGroup)}`) ||
+          targets.has(swappedRouteAfter))
       ) {
         normalized.swap.routeAfter = swappedRouteAfter;
       }
@@ -199,7 +214,12 @@ function buildBaseDeckLayout(
     }
   }
 
-  const defaultSlots: DeckSlot[] = [...slots, { kind: 'route' }, ...deferred];
+  const groupedRoute = [...groups.values()].some(isRouteGroup);
+  const defaultSlots: DeckSlot[] = [
+    ...slots,
+    ...(groupedRoute ? [] : [{ kind: 'route' as const }]),
+    ...deferred,
+  ];
   return placeDeckRoute(defaultSlots, layout.routeAfter);
 }
 
@@ -231,7 +251,10 @@ function swapTargetKey(slot: DeckSlot): DeckSwapTarget | undefined {
     case 'split':
       return `split:${slot.uuid}`;
     case 'group':
-      return `group:${deckGroupAnchor(slot.group)}`;
+      // Keep the route's swap target when it is stacked or separated.
+      return isRouteGroup(slot.group)
+        ? 'route'
+        : `group:${deckGroupAnchor(slot.group)}`;
     case 'route':
       return 'route';
   }
@@ -241,7 +264,7 @@ function placeDeckRoute(
   slots: DeckSlot[],
   after?: DeckRoutePosition,
 ): DeckSlot[] {
-  if (!after) return slots;
+  if (!after || !slots.some((slot) => slot.kind === 'route')) return slots;
   const blocks = deckBlocks(slots.filter((slot) => slot.kind !== 'route'));
   const anchor = blocks.findIndex(
     (block) => block[0] && swapTargetKey(block[0]) === after,
@@ -293,7 +316,11 @@ export function moveDeckRoute(
   layout: DeckLayout,
   direction: -1 | 1,
 ): DeckLayout {
-  const targets = deckBlocks(buildDeckLayout(columns, layout))
+  const slots = buildDeckLayout(columns, layout);
+  if (slots.some((slot) => slot.kind === 'group' && isRouteGroup(slot.group)))
+    return layout;
+
+  const targets = deckBlocks(slots)
     .flatMap((block) => (block[0] ? [swapTargetKey(block[0])] : []))
     .filter((key): key is DeckSwapTarget => !!key);
   const index = targets.indexOf('route');
@@ -331,9 +358,10 @@ export function deckRouteIndex(
   for (const slot of buildDeckLayout(columns, layout)) {
     if (slot.kind === 'route') break;
     if (slot.kind === 'group') {
-      index += [slot.group.top, slot.group.bottom].filter(
-        (id) => id !== compose,
-      ).length;
+      for (const id of [slot.group.top, slot.group.bottom]) {
+        if (id === DECK_ROUTE_COLUMN) return index;
+        if (id !== compose) index++;
+      }
     } else if (
       slot.kind === 'split' ||
       (!slot.hidden && slot.uuid !== compose)
@@ -383,5 +411,5 @@ export function moveDeckColumn(
 
   const [unit] = units.splice(index, 1);
   if (unit) units.splice(target, 0, unit);
-  return units.flat();
+  return units.flat().filter((id) => id !== DECK_ROUTE_COLUMN);
 }

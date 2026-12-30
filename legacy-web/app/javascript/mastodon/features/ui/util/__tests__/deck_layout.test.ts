@@ -231,6 +231,91 @@ describe('deck layout', () => {
     });
   });
 
+  it('stacks the current route at a pinned column and keeps the group position when its rows are reversed', () => {
+    const group = { top: 'route', bottom: 'home', topPercent: 40 };
+    const layout = normalizeDeckLayout(columns, {
+      groups: [group],
+      routeAfter: 'column:home',
+    });
+
+    const slots = buildDeckLayout(columns, layout);
+    expect(slots[1]).toEqual({ kind: 'group', group });
+    expect(slots.some((slot) => slot.kind === 'route')).toBe(false);
+    expect(deckRouteIndex(columns, layout)).toBe(1);
+    expect(layout.routeAfter).toBe('column:home');
+
+    const reversed = {
+      top: 'home',
+      bottom: 'route',
+      topPercent: 60,
+      anchor: 'home',
+    };
+    const reversedLayout = normalizeDeckLayout(columns, {
+      ...layout,
+      groups: [reversed],
+    });
+    expect(buildDeckLayout(columns, reversedLayout)[1]).toEqual({
+      kind: 'group',
+      group: reversed,
+    });
+    expect(deckRouteIndex(columns, reversedLayout)).toBe(2);
+
+    const separated = normalizeDeckLayout(columns, { ...layout, groups: [] });
+    expect(buildDeckLayout(columns, separated).slice(0, 4)).toEqual([
+      { kind: 'column', uuid: 'compose' },
+      { kind: 'column', uuid: 'home' },
+      { kind: 'route' },
+      { kind: 'column', uuid: 'notifications' },
+    ]);
+  });
+
+  it('moves and swaps a group containing the route as one unit without inserting the route into the pinned columns', () => {
+    const group = { top: 'route', bottom: 'home', topPercent: 50 };
+    const layout = normalizeDeckLayout(columns, {
+      groups: [group],
+      swap: { first: 'column:birds', second: 'route', active: true },
+    });
+    expect(moveDeckColumn(columns, layout, 'home', 1).slice(0, 4)).toEqual([
+      'compose',
+      'notifications',
+      'home',
+      'ai',
+    ]);
+    expect(moveDeckColumn(columns, layout, 'route', 1)).toEqual(
+      moveDeckColumn(columns, layout, 'home', 1),
+    );
+    expect(
+      deckSwapTargets(columns, layout).find(({ key }) => key === 'route')?.slot,
+    ).toEqual({ kind: 'group', group });
+    expect(buildDeckLayout(columns, layout)[1]).toEqual({
+      kind: 'column',
+      uuid: 'birds',
+    });
+    expect(buildDeckLayout(columns, layout)[5]).toEqual({
+      kind: 'group',
+      group,
+    });
+    expect(moveDeckRoute(columns, layout, -1)).toBe(layout);
+  });
+
+  it('keeps only one route group and restores the standalone route if its pinned partner is removed', () => {
+    const group = { top: 'home', bottom: 'route', topPercent: 50 };
+    const layout = normalizeDeckLayout(columns, {
+      groups: [group, { top: 'food', bottom: 'route', topPercent: 50 }],
+      routeAfter: 'column:notifications',
+    });
+    expect(layout.groups).toEqual([group]);
+    const remaining = columns.filter(({ uuid }) => uuid !== 'home');
+    const updated = normalizeDeckLayout(remaining, layout);
+    expect(updated.groups).toEqual([]);
+    expect(buildDeckLayout(remaining, updated).slice(0, 4)).toEqual([
+      { kind: 'column', uuid: 'compose' },
+      { kind: 'column', uuid: 'notifications' },
+      { kind: 'route' },
+      { kind: 'column', uuid: 'ai' },
+    ]);
+  });
+
   it('moves the route past an entire split or stacked group and remembers its position', () => {
     const selected = columns.slice(0, 6);
     const group = { top: 'food', bottom: 'birds', topPercent: 50 };

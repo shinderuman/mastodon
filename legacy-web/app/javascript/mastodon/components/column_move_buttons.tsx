@@ -6,6 +6,7 @@ import { fromJS } from 'immutable';
 
 import ChevronLeftIcon from '@/material-icons/400-24px/chevron_left.svg?react';
 import ChevronRightIcon from '@/material-icons/400-24px/chevron_right.svg?react';
+import { moveColumn } from 'mastodon/actions/columns';
 import { changeSetting } from 'mastodon/actions/settings';
 import { Icon } from 'mastodon/components/icon';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
@@ -15,7 +16,12 @@ import {
   selectDeckColumns,
   selectDeckLayout,
 } from '../features/ui/util/deck_context';
-import { moveDeckRoute } from '../features/ui/util/deck_layout';
+import {
+  deckGroupAnchor,
+  deckSwapTargets,
+  moveDeckColumn,
+  moveDeckRoute,
+} from '../features/ui/util/deck_layout';
 
 const messages = defineMessages({
   moveLeft: {
@@ -36,12 +42,29 @@ export const ColumnMoveButtons: React.FC<{
   const dispatch = useAppDispatch();
   const columns = useAppSelector(selectDeckColumns);
   const layout = useAppSelector(selectDeckLayout);
-  const left = isRoute ? moveDeckRoute(columns, layout, -1) : layout;
-  const right = isRoute ? moveDeckRoute(columns, layout, 1) : layout;
+  const routeSlot = isRoute
+    ? deckSwapTargets(columns, layout).find(({ key }) => key === 'route')?.slot
+    : undefined;
+  const anchor =
+    routeSlot?.kind === 'group' ? deckGroupAnchor(routeSlot.group) : undefined;
+  const left = isRoute && !anchor ? moveDeckRoute(columns, layout, -1) : layout;
+  const right = isRoute && !anchor ? moveDeckRoute(columns, layout, 1) : layout;
+  const canMoveGroup = (direction: -1 | 1) =>
+    !!anchor &&
+    moveDeckColumn(columns, layout, anchor, direction).some(
+      (uuid, index) => uuid !== columns[index]?.uuid,
+    );
+  const canMoveLeft = !isRoute || (anchor ? canMoveGroup(-1) : left !== layout);
+  const canMoveRight =
+    !isRoute || (anchor ? canMoveGroup(1) : right !== layout);
 
   const move = useCallback(
     (direction: -1 | 1) => {
       if (isRoute) {
+        if (anchor) {
+          dispatch(moveColumn(anchor, direction));
+          return;
+        }
         const next = direction === -1 ? left : right;
         if (next !== layout)
           dispatch(changeSetting(['deckLayout'], fromJS(next)));
@@ -49,7 +72,7 @@ export const ColumnMoveButtons: React.FC<{
         onMove?.(direction);
       }
     },
-    [dispatch, isRoute, layout, left, onMove, right],
+    [anchor, dispatch, isRoute, layout, left, onMove, right],
   );
   const moveLeft = useCallback(() => {
     move(-1);
@@ -65,7 +88,7 @@ export const ColumnMoveButtons: React.FC<{
         aria-label={intl.formatMessage(messages.moveLeft)}
         className='icon-button column-header__setting-btn'
         onClick={moveLeft}
-        disabled={isRoute && left === layout}
+        disabled={!canMoveLeft}
         type='button'
       >
         <Icon id='chevron-left' icon={ChevronLeftIcon} />
@@ -75,7 +98,7 @@ export const ColumnMoveButtons: React.FC<{
         aria-label={intl.formatMessage(messages.moveRight)}
         className='icon-button column-header__setting-btn'
         onClick={moveRight}
-        disabled={isRoute && right === layout}
+        disabled={!canMoveRight}
         type='button'
       >
         <Icon id='chevron-right' icon={ChevronRightIcon} />

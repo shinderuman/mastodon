@@ -1,3 +1,4 @@
+import PropTypes from 'prop-types';
 import { useLayoutEffect } from 'react';
 
 import { configureStore } from '@reduxjs/toolkit';
@@ -22,6 +23,7 @@ vi.mock('mastodon/actions/settings', async (importOriginal) => {
   return {
     ...original,
     changeSetting: (path, value) => ({ type: original.SETTING_CHANGE, path, value }),
+    saveSettings: () => () => undefined,
   };
 });
 
@@ -46,6 +48,11 @@ const TimelineHeader = ({ uuid, title }) => (
     </TimelineShuffleProvider>
   </DeckColumnContext.Provider>
 );
+
+TimelineHeader.propTypes = {
+  uuid: PropTypes.string.isRequired,
+  title: PropTypes.string.isRequired,
+};
 
 it('hides shuffle buttons by default and toggles the source and its split headers together', () => {
   const store = configureStore({
@@ -109,11 +116,12 @@ it('moves the unpinned route using the existing column header arrows', () => {
     { id: 'COMPOSE', uuid: 'compose' }, { id: 'HOME', uuid: 'home' },
   ]) });
   const layout = () => buildDeckLayout(selectDeckColumns(store.getState()), selectDeckLayout(store.getState()));
+  const onPin = vi.fn();
   render(
     <Provider store={store}>
       <FocusTargetProvider>
         <DeckRouteContext.Provider value>
-          <ColumnHeader title='Route' multiColumn onPin={() => {}} />
+          <ColumnHeader title='Route' multiColumn onPin={onPin} />
         </DeckRouteContext.Provider>
       </FocusTargetProvider>
     </Provider>,
@@ -127,6 +135,46 @@ it('moves the unpinned route using the existing column header arrows', () => {
   expect(layout().at(-2)).toEqual({ kind: 'route' });
   fireEvent.click(right);
   expect(layout()).toEqual(previous);
+});
+
+it('stacks the unpinned route from its layout tab and moves the group using the same arrows', () => {
+  const store = configureStore({
+    reducer: { settings },
+    middleware: getDefaultMiddleware => getDefaultMiddleware({ serializableCheck: false, immutableCheck: false }),
+  });
+  store.dispatch({ type: 'SETTING_CHANGE', path: ['columns'], value: fromJS([
+    { id: 'COMPOSE', uuid: 'compose' }, { id: 'HOME', uuid: 'home' }, { id: 'NOTIFICATIONS', uuid: 'notifications' },
+  ]) });
+  const layout = () => buildDeckLayout(selectDeckColumns(store.getState()), selectDeckLayout(store.getState()));
+  render(
+    <Provider store={store}>
+      <FocusTargetProvider>
+        <DeckRouteContext.Provider value>
+          <ColumnHeader title='Route' multiColumn />
+        </DeckRouteContext.Provider>
+      </FocusTargetProvider>
+    </Provider>,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Show settings' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Layout' }));
+  const combine = screen.getByRole('combobox', { name: 'Stack with column' });
+  fireEvent.change(combine, { target: { value: 'home' } });
+  expect(layout()[1]).toEqual({ kind: 'group', group: { top: 'route', bottom: 'home', topPercent: 50 } });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Swap top and bottom' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Top column height (%)' }), { target: { value: '60' } });
+  const group = { kind: 'group', group: { top: 'home', bottom: 'route', topPercent: 60, anchor: 'home' } };
+  expect(layout()[1]).toEqual(group);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Standard' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Move column to the right' }));
+  expect(layout().at(-1)).toEqual(group);
+  expect(selectDeckColumns(store.getState()).map(({ uuid }) => uuid)).toEqual(['compose', 'notifications', 'home']);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Layout' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Stack with column' }), { target: { value: '' } });
+  expect(layout().at(-1)).toEqual({ kind: 'route' });
 });
 
 it('shares the new-post scroll setting across split lanes', () => {

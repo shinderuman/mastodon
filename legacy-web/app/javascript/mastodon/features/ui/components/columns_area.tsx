@@ -45,6 +45,7 @@ import {
 import type { DeckSplitTarget } from '../util/deck_context';
 import {
   buildDeckLayout,
+  DECK_ROUTE_COLUMN,
   deckGroupAnchor,
   splitSlotKey,
 } from '../util/deck_layout';
@@ -306,7 +307,23 @@ export const ColumnsArea = forwardRef<
     }
   }
 
+  const renderRoute = () => (
+    <ColumnIndexContext.Provider
+      key='route'
+      value={columnIndices.get(DECK_ROUTE_COLUMN) ?? 1}
+    >
+      <DeckRouteContext.Provider value>
+        <DeckColumnContext.Provider value={routeContext}>
+          {Children.map(children, (child) =>
+            cloneElement(child, { multiColumn: true }),
+          )}
+        </DeckColumnContext.Provider>
+      </DeckRouteContext.Provider>
+    </ColumnIndexContext.Provider>
+  );
+
   const renderColumn = (uuid: string) => {
+    if (uuid === DECK_ROUTE_COLUMN) return renderRoute();
     const column = columns.find((item) => item.uuid === uuid);
     if (!column) return null;
 
@@ -373,20 +390,7 @@ export const ColumnsArea = forwardRef<
               );
             }
             case 'route':
-              return (
-                <ColumnIndexContext.Provider
-                  key='route'
-                  value={columnIndices.get('route') ?? 1}
-                >
-                  <DeckRouteContext.Provider value>
-                    <DeckColumnContext.Provider value={routeContext}>
-                      {Children.map(children, (child) =>
-                        cloneElement(child, { multiColumn: true }),
-                      )}
-                    </DeckColumnContext.Provider>
-                  </DeckRouteContext.Provider>
-                </ColumnIndexContext.Provider>
-              );
+              return renderRoute();
           }
         })}
       </main>

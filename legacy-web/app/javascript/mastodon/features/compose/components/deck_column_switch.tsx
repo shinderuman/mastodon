@@ -16,7 +16,10 @@ import {
   selectDeckColumns,
   selectDeckLayout,
 } from 'mastodon/features/ui/util/deck_context';
-import { deckSwapTargets } from 'mastodon/features/ui/util/deck_layout';
+import {
+  DECK_ROUTE_COLUMN,
+  deckSwapTargets,
+} from 'mastodon/features/ui/util/deck_layout';
 import type { DeckSwapTarget } from 'mastodon/features/ui/util/deck_layout';
 import { focusPreservingDeckPosition } from 'mastodon/scroll';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
@@ -60,7 +63,11 @@ export const DeckColumnSwitch: React.FC = () => {
   const swap = layout.swap;
 
   const options = useMemo(() => {
+    const routeLabel = /^\/(?:deck\/)?public(?:\/|$)/.test(pathname)
+      ? intl.formatMessage(messages.public)
+      : intl.formatMessage(messages.route);
     const label = (uuid: string) => {
+      if (uuid === DECK_ROUTE_COLUMN) return routeLabel;
       const column = columns.find((item) => item.uuid === uuid);
       return column ? columnLabel(column) : uuid;
     };
@@ -85,9 +92,7 @@ export const DeckColumnSwitch: React.FC = () => {
           });
           break;
         case 'route':
-          text = /^\/(?:deck\/)?public(?:\/|$)/.test(pathname)
-            ? intl.formatMessage(messages.public)
-            : intl.formatMessage(messages.route);
+          text = routeLabel;
           break;
       }
       return { key, text };

@@ -24,7 +24,10 @@ import {
   useDeckColumn,
   useDeckSplitView,
 } from 'mastodon/features/ui/util/deck_context';
-import { canSplitColumn } from 'mastodon/features/ui/util/deck_layout';
+import {
+  canSplitColumn,
+  DECK_ROUTE_COLUMN,
+} from 'mastodon/features/ui/util/deck_layout';
 import { deckScrollScope } from 'mastodon/features/ui/util/deck_scroll';
 import { useTimelineShuffle } from 'mastodon/features/ui/util/timeline_shuffle_context';
 import { expandedHashtagTimeline } from 'mastodon/hashtag_timeline';
@@ -147,7 +150,12 @@ export const ColumnHeader: React.FC<Props> = ({
     deck?.uuid ??
     `route:${history.location.pathname.replace(/^\/deck(?=\/)/, '')}`;
   const showShuffleSetting = signedIn && !!shuffleController?.views;
-  const showDeckSettings = !!(multiColumn && pinned && deck);
+  const layoutColumn = isRoute
+    ? { uuid: DECK_ROUTE_COLUMN, columnType: 'ROUTE' }
+    : multiColumn && pinned
+      ? deck
+      : null;
+  const showDeckSettings = !!layoutColumn;
   const showDeckRules = !!(
     deck &&
     (deck.columnType === 'ROUTE' ||
@@ -163,11 +171,11 @@ export const ColumnHeader: React.FC<Props> = ({
     showDeckRules || showShuffleSetting || showScrollSetting;
   const showBlueskySettings =
     showDeckSettings &&
-    deck.columnType === 'HASHTAG' &&
+    deck?.columnType === 'HASHTAG' &&
     privateBlueskyFeed &&
     deck.tag?.toLowerCase() === expandedHashtagTimeline.tag.toLowerCase();
   const showDiscoverySettings =
-    showDeckSettings && tagDiscovery && deck.columnType === 'HASHTAG';
+    showDeckSettings && tagDiscovery && deck?.columnType === 'HASHTAG';
   const [collapsed, setCollapsed] = useState(true);
   const [animating, setAnimating] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('standard');
@@ -328,12 +336,15 @@ export const ColumnHeader: React.FC<Props> = ({
       >
         {standardContent}
       </div>
-      {showDeckSettings && (
+      {layoutColumn && (
         <div
           className='column-header__collapsible__extra deck-settings-extension'
           hidden={activeSettingsTab !== 'layout'}
         >
-          <DeckColumnSettings uuid={deck.uuid} columnType={deck.columnType} />
+          <DeckColumnSettings
+            uuid={layoutColumn.uuid}
+            columnType={layoutColumn.columnType}
+          />
         </div>
       )}
       {showDisplaySettings && (

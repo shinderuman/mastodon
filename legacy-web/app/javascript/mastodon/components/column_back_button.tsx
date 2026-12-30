@@ -6,6 +6,7 @@ import ArrowBackIcon from '@/material-icons/400-24px/arrow_back.svg?react';
 import UnfoldLessIcon from '@/material-icons/400-24px/unfold_less.svg?react';
 import UnfoldMoreIcon from '@/material-icons/400-24px/unfold_more.svg?react';
 import { Icon } from 'mastodon/components/icon';
+import { DeckColumnSettings } from 'mastodon/features/ui/components/deck_column_settings';
 import { DeckScrollSetting } from 'mastodon/features/ui/components/deck_scroll_setting';
 import { getColumnSkipLinkId } from 'mastodon/features/ui/components/skip_links';
 import { ButtonInTabsBar } from 'mastodon/features/ui/util/columns_context';
@@ -16,6 +17,7 @@ import {
   useColumnIndexContext,
   useDeckColumn,
 } from '../features/ui/util/deck_context';
+import { DECK_ROUTE_COLUMN } from '../features/ui/util/deck_layout';
 import { useTimelineShuffle } from '../features/ui/util/timeline_shuffle_context';
 
 import { ColumnMoveButtons } from './column_move_buttons';
@@ -113,9 +115,15 @@ export const ColumnBackButton: React.FC<{ onClick?: OnClickCallback }> = ({
                 <TimelineShuffleButtonSetting settingsKey={settingsKey} />
               ) : null}
               {isRoute && (
-                <div className='column-header__advanced-buttons'>
-                  <ColumnMoveButtons />
-                </div>
+                <>
+                  <DeckColumnSettings
+                    uuid={DECK_ROUTE_COLUMN}
+                    columnType='ROUTE'
+                  />
+                  <div className='column-header__advanced-buttons'>
+                    <ColumnMoveButtons />
+                  </div>
+                </>
               )}
             </div>
           )}
