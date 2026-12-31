@@ -1,11 +1,19 @@
 # frozen_string_literal: true
 
 class PrivateBlueskyCandidate < ApplicationRecord
+  MIN_REVIEW_IMAGES = 5
   STATES = %w(pending followed excluded).freeze
   REVIEW_VIEWS = %w(pending deferred followed excluded).freeze
 
   belongs_to :account
   has_many :private_bluesky_candidate_posts, dependent: :destroy
+
+  scope :ready_for_review, lambda {
+    ready_ids = PrivateBlueskyCandidatePost.group(:private_bluesky_candidate_id)
+                                           .having('SUM(jsonb_array_length(images)) >= ?', MIN_REVIEW_IMAGES)
+                                           .select(:private_bluesky_candidate_id)
+    where(id: ready_ids)
+  }
 
   validates :did, presence: true, uniqueness: { scope: :account_id }
   validates :state, inclusion: { in: STATES }

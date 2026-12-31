@@ -21,13 +21,19 @@ class PrivateBlueskySyncWorker
     with_redis_lock('private_bluesky:shared_sync', raise_on_failure: false) do
       next unless PrivateBlueskyApi.claim_feed_slot
 
-      if (sample = FollowReviewSamples.take_bluesky)
+      discovery_enabled = sync_enabled && PrivateBlueskyFeed.discovery_enabled?(owner)
+      sample = FollowReviewSamples.take_bluesky
+      if !sample && discovery_enabled && FollowReviewSamples.bluesky_review_slot_available?
+        PrivateBlueskyReviewPrefetchService.new.enqueue(owner)
+        sample = FollowReviewSamples.take_bluesky
+      end
+      if sample
         FollowReviewSampleWorker.new.perform_bluesky(*sample)
         next
       end
       next unless sync_enabled
 
-      if PrivateBlueskyFeed.discovery_enabled?(owner)
+      if discovery_enabled
         begin
           next if discover(owner)
         rescue Mastodon::UnexpectedResponseError, Mastodon::ValidationError, JSON::ParserError, KeyError, *Mastodon::HTTP_CONNECTION_ERRORS => e

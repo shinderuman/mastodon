@@ -39,6 +39,25 @@ RSpec.describe PrivateBlueskySyncWorker do
     expect(service).to have_received(:call).with(first, backfill: false).once
   end
 
+  it 'prefetches a review only in an available shared slot when discovery is enabled' do
+    sample = [123, 'request-id', nil, 1, false, 0]
+    prefetch = instance_double(PrivateBlueskyReviewPrefetchService, enqueue: nil)
+    review_worker = instance_double(FollowReviewSampleWorker, perform_bluesky: nil)
+    allow(PrivateBlueskyApi).to receive(:claim_feed_slot).and_return(true)
+    allow(PrivateBlueskyFeed).to receive(:discovery_enabled?).with(owner).and_return(true)
+    allow(FollowReviewSamples).to receive(:bluesky_review_slot_available?).and_return(true)
+    allow(FollowReviewSamples).to receive(:take_bluesky).and_return(nil, sample)
+    allow(PrivateBlueskyReviewPrefetchService).to receive(:new).and_return(prefetch)
+    allow(FollowReviewSampleWorker).to receive(:new).and_return(review_worker)
+    allow(PrivateBlueskySyncService).to receive(:new).and_return(service)
+
+    described_class.new.perform
+
+    expect(prefetch).to have_received(:enqueue).with(owner).once
+    expect(review_worker).to have_received(:perform_bluesky).with(*sample).once
+    expect(service).not_to have_received(:call)
+  end
+
   it 'ignores legacy per-source jobs remaining in the queue' do
     allow(PrivateBlueskySyncService).to receive(:new)
     described_class.new.perform(first.did, true)

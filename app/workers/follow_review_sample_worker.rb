@@ -61,7 +61,8 @@ class FollowReviewSampleWorker
 
     FollowReviewSamples.update(kind, id, request_id, phase: 'fetching_posts', endpoint: PrivateBlueskySyncService::API, page: page, attempts: attempts, next_at: nil, error: nil)
     next_cursor = PrivateBlueskyDiscoveryService.new.supplement(candidate, cursor: cursor, manual: manual)
-    advance(kind, id, request_id, next_cursor, page, manual)
+    completed = advance(kind, id, request_id, next_cursor, page, manual)
+    PrivateBlueskyReviewPrefetchService.record_sampled(candidate) if completed
   rescue StandardError => e
     report_error(kind, id, request_id, e, endpoint: PrivateBlueskySyncService::API, target: candidate&.handle.presence || candidate&.did || id)
     delay = PrivateBlueskyApi.cooldown_seconds
@@ -78,6 +79,7 @@ class FollowReviewSampleWorker
     if next_cursor.present? && page < FollowReviewSamples::PAGE_LIMIT
       FollowReviewSamples.update(kind, id, request_id, revision: true)
       schedule_next(kind, id, request_id, 0, 20, next_cursor, page + 1, manual, 'waiting_page')
+      false
     else
       FollowReviewSamples.finish(kind, id, request_id: request_id)
     end

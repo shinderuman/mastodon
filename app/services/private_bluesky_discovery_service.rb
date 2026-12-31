@@ -43,7 +43,7 @@ class PrivateBlueskyDiscoveryService < BaseService
     page = fetch(PrivateBlueskySyncService::API, { actor: candidate.did, limit: 100, filter: 'posts_no_replies', cursor: cursor }.compact)
     page.fetch('feed').each { |entry| import(entry, candidate: candidate, allow_older: true) }
     next_cursor = page['cursor'].presence
-    next_cursor if next_cursor != cursor && (manual || candidate.private_bluesky_candidate_posts.sum(Arel.sql('jsonb_array_length(images)')) < 5)
+    next_cursor if next_cursor != cursor && (manual || candidate.private_bluesky_candidate_posts.sum(Arel.sql('jsonb_array_length(images)')) < PrivateBlueskyCandidate::MIN_REVIEW_IMAGES)
   end
 
   def fetch_profiles(account)

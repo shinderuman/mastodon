@@ -23,7 +23,7 @@ module FollowReviewSamples
     end
   end
 
-  def request(kind, id, manual: false, initial_images: nil)
+  def request(kind, id, manual: false, initial_images: nil, refresh: false)
     now = Time.current.to_i
     state = {
       request_id: SecureRandom.uuid, status: 'pending', phase: kind == 'bluesky' ? 'waiting_api' : 'queued',
@@ -35,7 +35,7 @@ module FollowReviewSamples
       loop do
         previous = redis.get(sample_key)
         existing = visible_state(redis, kind, decode(previous))
-        break false if existing && (!manual || existing[:status] == 'pending')
+        break false if existing && (!(manual || refresh) || existing[:status] == 'pending')
         break true if replace(redis, sample_key, previous, state)
       end
     end
@@ -107,6 +107,10 @@ module FollowReviewSamples
     RedisConnection.with do |redis|
       [BLUESKY_MANUAL_QUEUE, BLUESKY_AUTO_QUEUE].any? { |queue| redis.zcount(queue, '-inf', Time.current.to_i).positive? }
     end
+  end
+
+  def bluesky_review_slot_available?
+    RedisConnection.with { |redis| !redis.exists?(BLUESKY_REVIEW_SLOT) }
   end
 
   def take_bluesky

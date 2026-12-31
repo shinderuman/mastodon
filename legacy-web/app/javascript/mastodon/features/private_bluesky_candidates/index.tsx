@@ -75,6 +75,7 @@ interface SampleProgress {
   initial_images?: number | null;
   next_at?: number | null;
   updated_at?: number;
+  started_at?: number;
   endpoint?: string | null;
   reason?: 'expired' | 'retry_limit' | 'rate_limit' | 'queue_error' | null;
   error?: string | null;
@@ -113,6 +114,7 @@ interface CandidatePage {
   items: Candidate[];
   next_offset: number | null;
   collecting: boolean;
+  background_sampling?: boolean;
 }
 
 const states: State[] = ['pending', 'deferred', 'followed', 'excluded'];
@@ -404,6 +406,9 @@ const PrivateBlueskyCandidates: React.FC<{
   const sampleStatus = candidate?.sample_status;
   const sampleProgress = candidate?.sample_progress;
   const sampleRevision = sampleProgress?.revision ?? 0;
+  const sampleStartedAt = sampleProgress?.started_at;
+  const watchBackgroundSamples =
+    !tagReview && !!data?.background_sampling && sampleCount < 5;
 
   const [manualSampleId, setManualSampleId] = useState<string>();
   const [samplePollErrorId, setSamplePollErrorId] = useState<string>();
@@ -469,6 +474,7 @@ const PrivateBlueskyCandidates: React.FC<{
 
   useEffect(() => {
     if (
+      !tagReview ||
       !sampleCandidateId ||
       loading ||
       sampleCount >= 5 ||
@@ -492,6 +498,7 @@ const PrivateBlueskyCandidates: React.FC<{
     sampleCandidateId,
     sampleCount,
     sampleStatus,
+    tagReview,
     waitingForOurt,
   ]);
 
@@ -514,11 +521,19 @@ const PrivateBlueskyCandidates: React.FC<{
   ]);
 
   useEffect(() => {
-    if (!sampleCandidateId || sampleStatus !== 'pending' || loading) return;
+    if (
+      !sampleCandidateId ||
+      (sampleStatus !== 'pending' && !watchBackgroundSamples) ||
+      loading
+    )
+      return;
     const controller = new AbortController();
     let timer: number | undefined;
     const isDisposed = () => controller.signal.aborted;
+
     let seenRevision = sampleRevision;
+    let seenStartedAt = sampleStartedAt;
+    const interval = sampleStatus === 'pending' ? 5000 : 15_000;
     const poll = async () => {
       if (isDisposed()) return;
       try {
@@ -528,7 +543,11 @@ const PrivateBlueskyCandidates: React.FC<{
         );
         if (isDisposed()) return;
         const revision = response.progress?.revision ?? 0;
-        if (revision !== seenRevision || response.status !== 'pending') {
+        if (
+          revision !== seenRevision ||
+          response.progress?.started_at !== seenStartedAt ||
+          (sampleStatus === 'pending' && response.status !== 'pending')
+        ) {
           // Fetch the full gallery only when a page has been saved or the job
           // finishes. Do not reset the scroll position or the open image.
           const { data: page } = await api().get<CandidatePage>(endpoint, {
@@ -550,6 +569,7 @@ const PrivateBlueskyCandidates: React.FC<{
               current?.items[0]?.id === sampleCandidateId ? page : current,
             );
             seenRevision = page.items[0].sample_progress?.revision ?? revision;
+            seenStartedAt = page.items[0].sample_progress?.started_at;
           }
         } else {
           applySampleStatus(sampleCandidateId, response);
@@ -563,12 +583,12 @@ const PrivateBlueskyCandidates: React.FC<{
         if (!isDisposed())
           timer = window.setTimeout(() => {
             void poll();
-          }, 5000);
+          }, interval);
       }
     };
     timer = window.setTimeout(() => {
       void poll();
-    }, 5000);
+    }, interval);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
@@ -581,9 +601,11 @@ const PrivateBlueskyCandidates: React.FC<{
     order,
     sampleCandidateId,
     sampleRevision,
+    sampleStartedAt,
     sampleStatus,
     tab,
     tier,
+    watchBackgroundSamples,
   ]);
 
   useEffect(() => {
@@ -651,7 +673,12 @@ const PrivateBlueskyCandidates: React.FC<{
   ]);
 
   useEffect(() => {
-    if (tab !== 'pending' || loading || data?.items.length || !data?.collecting)
+    if (
+      tab !== 'pending' ||
+      loading ||
+      data?.items.length ||
+      !(data?.collecting || data?.background_sampling)
+    )
       return;
     const timer = window.setTimeout(() => {
       setRevision((value) => value + 1);

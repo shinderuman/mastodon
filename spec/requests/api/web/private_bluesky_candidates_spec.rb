@@ -29,8 +29,9 @@ RSpec.describe 'Private Bluesky candidates' do
 
     it 'ranks by the rolling seven-day image post count and separates deferred candidates' do
       [1.day.ago, 2.days.ago, 8.days.ago].each_with_index do |date, index|
-        candidate.private_bluesky_candidate_posts.create!(uri: "at://#{did}/app.bsky.feed.post/#{index}", published_at: date, images: [{ url: 'https://cdn.bsky.app/full/example', preview: 'https://cdn.bsky.app/thumb/example' }])
+        candidate.private_bluesky_candidate_posts.create!(uri: "at://#{did}/app.bsky.feed.post/#{index}", published_at: date, images: review_images(2))
       end
+      another.private_bluesky_candidate_posts.create!(uri: "at://#{another.did}/app.bsky.feed.post/older", published_at: 8.days.ago, images: review_images(5))
       get path, params: { limit: 1 }
       expect(response.parsed_body[:items].first).to include(id: candidate.id.to_s, image_count: 2)
       expect(response.headers['Cache-Control']).to include('no-store')
@@ -48,7 +49,7 @@ RSpec.describe 'Private Bluesky candidates' do
     it 'includes sample images on request for every review tab and omits them for lists' do
       %w(pending deferred followed excluded).each_with_index do |view, index|
         candidate = PrivateBlueskyCandidate.create!(account: owner.account, did: "did:plc:candidate#{index}", state: view == 'deferred' ? 'pending' : view, deferred_at: view == 'deferred' ? Time.current : nil)
-        candidate.private_bluesky_candidate_posts.create!(uri: "at://#{candidate.did}/app.bsky.feed.post/example", published_at: 1.hour.ago, images: [{ url: 'https://cdn.bsky.app/image.png', preview: 'https://cdn.bsky.app/preview.png' }])
+        candidate.private_bluesky_candidate_posts.create!(uri: "at://#{candidate.did}/app.bsky.feed.post/example", published_at: 1.hour.ago, images: review_images(view == 'pending' ? 5 : 1))
 
         get path, params: { state: view, candidate_id: candidate.id, include_posts: true, limit: 1 }
 
@@ -60,6 +61,22 @@ RSpec.describe 'Private Bluesky candidates' do
         expect(response).to have_http_status(200)
         expect(response.parsed_body[:items]).to include(a_hash_including(id: candidate.id.to_s, posts: []))
       end
+    end
+
+    it 'keeps undisplayed candidates until five review images are available' do
+      get path
+      expect(response.parsed_body[:items]).to be_empty
+      expect(response.parsed_body[:counts][:pending]).to eq(0)
+
+      candidate.private_bluesky_candidate_posts.create!(uri: "at://#{did}/app.bsky.feed.post/four", published_at: 9.days.ago, images: review_images(4))
+      get path
+      expect(response.parsed_body[:items]).to be_empty
+
+      candidate.private_bluesky_candidate_posts.create!(uri: "at://#{did}/app.bsky.feed.post/one", published_at: 8.days.ago, images: review_images(1))
+      get path
+      expect(response.parsed_body[:items].sole).to include(id: candidate.id.to_s, image_count: 0)
+      expect(response.parsed_body[:counts][:pending]).to eq(1)
+      expect(another.reload.state).to eq('pending')
     end
 
     it 'reclassifies followed and excluded accounts directly into any tier' do
@@ -104,6 +121,12 @@ RSpec.describe 'Private Bluesky candidates' do
       expect(candidate.reload.state).to eq('pending')
       expect(candidate.deferred_at).to be_present
       expect(source.reload.active?).to be(false)
+    end
+  end
+
+  def review_images(count)
+    Array.new(count) do |index|
+      { url: "https://cdn.bsky.app/full/#{index}", preview: "https://cdn.bsky.app/thumb/#{index}" }
     end
   end
 end

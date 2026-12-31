@@ -27,7 +27,7 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
 
     scope = PrivateBlueskyCandidate.where(account: current_account)
     pending = scope.where(state: 'pending')
-    views = { 'pending' => pending.where(deferred_at: nil), 'deferred' => pending.where.not(deferred_at: nil), 'followed' => scope.where(state: 'followed'), 'excluded' => scope.where(state: 'excluded') }
+    views = { 'pending' => pending.where(deferred_at: nil).ready_for_review, 'deferred' => pending.where.not(deferred_at: nil), 'followed' => scope.where(state: 'followed'), 'excluded' => scope.where(state: 'excluded') }
     counts = views.transform_values(&:count)
     tier_counts = %w(deferred excluded).index_with { |key| FollowReviewTier.counts(views.fetch(key), key) }
     selected_scope = views.fetch(state)
@@ -47,9 +47,10 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
     page = params[:candidate_id].present? ? page_scope.where(id: params[:candidate_id]).limit(1) : page_scope.offset(offset).limit(limit)
     items = page.map { |candidate| candidate_json(candidate, include_posts) }
     discovery = PrivateBlueskyDiscoveryState.find_by(account: current_account)
+    discovery_enabled = PrivateBlueskyFeed.discovery_enabled?(current_account)
     render json: { counts: counts, tier_counts: tier_counts, total: total,
                    items: items, next_offset: offset + items.size < total ? offset + items.size : nil,
-                   collecting: PrivateBlueskyFeed.discovery_enabled?(current_account) && !discovery&.backfill_complete? }
+                   collecting: discovery_enabled && !discovery&.backfill_complete?, background_sampling: discovery_enabled }
   end
 
   def sample_candidate
