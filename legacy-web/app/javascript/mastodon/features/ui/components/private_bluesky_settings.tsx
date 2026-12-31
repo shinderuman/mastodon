@@ -68,11 +68,6 @@ export const PrivateBlueskySettings: React.FC = () => {
     else history.push('/bluesky/candidates');
   }, [history, openDeckReview]);
 
-  const handleRegistered = useCallback(() => {
-    if (openDeckReview) openDeckReview({ initialTab: 'followed' });
-    else history.push('/bluesky/candidates?state=followed');
-  }, [history, openDeckReview]);
-
   const updateSources = useCallback(async () => {
     setBusy(true);
     try {
@@ -170,17 +165,6 @@ export const PrivateBlueskySettings: React.FC = () => {
                 defaultMessage='Review follow candidates'
               />
               {pending !== undefined && <span>{pending.toLocaleString()}</span>}
-            </button>
-            <button
-              type='button'
-              className='button private-bluesky-review-link'
-              onClick={handleRegistered}
-            >
-              <FormattedMessage
-                id='deck.private_bluesky.registered'
-                defaultMessage='Registered accounts ({count})'
-                values={{ count: sources.length }}
-              />
             </button>
           </section>
           <PrivateBlueskyHiddenSettings />

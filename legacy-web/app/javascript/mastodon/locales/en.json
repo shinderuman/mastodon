@@ -608,7 +608,6 @@
   "deck.private_bluesky.discovery_enable": "Discover follow candidates",
   "deck.private_bluesky.discovery_tag": "Hashtag",
   "deck.private_bluesky.review": "Review follow candidates",
-  "deck.private_bluesky.registered": "Registered accounts ({count})",
   "deck.private_bluesky.review_heading": "Bluesky follow candidates",
   "deck.private_bluesky.pending": "Pending",
   "deck.private_bluesky.deferred": "Deferred",

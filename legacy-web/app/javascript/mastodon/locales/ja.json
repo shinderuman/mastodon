@@ -384,7 +384,6 @@
   "deck.private_bluesky.discovery_enable": "フォロー候補を収集する",
   "deck.private_bluesky.discovery_tag": "対象タグ",
   "deck.private_bluesky.review": "フォロー候補を確認",
-  "deck.private_bluesky.registered": "登録済みアカウント（{count}）",
   "deck.private_bluesky.review_heading": "Bluesky フォロー候補",
   "deck.private_bluesky.pending": "未確認",
   "deck.private_bluesky.deferred": "保留済み",
