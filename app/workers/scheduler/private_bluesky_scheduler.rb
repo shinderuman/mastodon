@@ -7,7 +7,8 @@ class Scheduler::PrivateBlueskyScheduler
 
   def perform
     owner = PrivateBlueskyFeed.owner
-    return unless PrivateBlueskyFeed.sync_enabled?(owner)
+    return unless PrivateBlueskyFeed.enabled_for?(owner)
+    return unless PrivateBlueskyFeed.sync_enabled?(owner) || FollowReviewSamples.bluesky_waiting?
 
     PrivateBlueskySyncWorker.perform_async
   end

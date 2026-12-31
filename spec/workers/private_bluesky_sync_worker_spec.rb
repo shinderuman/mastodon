@@ -15,6 +15,7 @@ RSpec.describe PrivateBlueskySyncWorker do
   end
 
   it 'enforces the shared slot and rotates sources fairly' do
+    allow(FollowReviewSamples).to receive(:take_bluesky).and_return(nil)
     allow(PrivateBlueskyApi).to receive(:claim_feed_slot).and_return(true, false, true)
     allow(PrivateBlueskySyncService).to receive(:new).and_return(service)
 
@@ -23,6 +24,19 @@ RSpec.describe PrivateBlueskySyncWorker do
     expect(service).to have_received(:call).with(second, backfill: false).once
     expect(first.reload.last_polled_at).to be_present
     expect(second.reload.last_polled_at).to be_present
+  end
+
+  it 'uses a shared slot for a queued review and resumes the regular feed on the next slot' do
+    sample = [123, 'request-id', nil, 1, true, 0]
+    review_worker = instance_double(FollowReviewSampleWorker, perform_bluesky: nil)
+    allow(PrivateBlueskyApi).to receive(:claim_feed_slot).and_return(true)
+    allow(FollowReviewSamples).to receive(:take_bluesky).and_return(sample, nil)
+    allow(FollowReviewSampleWorker).to receive(:new).and_return(review_worker)
+    allow(PrivateBlueskySyncService).to receive(:new).and_return(service)
+
+    2.times { described_class.new.perform }
+    expect(review_worker).to have_received(:perform_bluesky).with(*sample).once
+    expect(service).to have_received(:call).with(first, backfill: false).once
   end
 
   it 'ignores legacy per-source jobs remaining in the queue' do

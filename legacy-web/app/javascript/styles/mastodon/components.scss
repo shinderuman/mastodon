@@ -3454,7 +3454,25 @@ a.account__display-name {
 
   &__sample-action {
     width: 100%;
+    margin-bottom: 8px;
+  }
+
+  &__sample-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     margin-bottom: 16px;
+    font-size: 13px;
+    color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
+
+    strong {
+      color: var(--color-text-primary);
+    }
+  }
+
+  &__sample-error {
+    white-space: pre-line;
   }
 
   &__gallery {

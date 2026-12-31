@@ -96,7 +96,15 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
   def sample_candidate
     require_saved_config!
     candidate = @config.accounts_for_following.find(params[:id])
-    render json: { status: FollowReviewSamples.request('fediverse', candidate.id, manual: truthy_param?(:manual)) }
+    initial_images = [params[:initial_images].to_s.to_i, 0].max if params.key?(:initial_images)
+    FollowReviewSamples.request('fediverse', candidate.id, manual: truthy_param?(:manual), initial_images: initial_images)
+    render_sample_progress('fediverse', candidate.id)
+  end
+
+  def sample_progress
+    require_saved_config!
+    candidate = @config.accounts_for_following.find(params[:id])
+    render_sample_progress('fediverse', candidate.id)
   end
 
   def review_candidate
@@ -150,6 +158,11 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
     not_found unless @config.persisted?
   end
 
+  def render_sample_progress(kind, id)
+    progress = FollowReviewSamples.progress(kind, id)
+    render json: { status: progress&.fetch(:status, nil), progress: progress }
+  end
+
   def private_response!
     response.headers['Cache-Control'] = 'private, no-store'
   end
@@ -195,6 +208,7 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
                    else
                      'none'
                    end
+    sample_progress = FollowReviewSamples.progress('fediverse', record.id) if include_posts
     posts = if include_posts
               record.tag_discovery_review_posts.matching_tags(@review_conditions_by_id[record.tag_discovery_config_id]).order(published_at: :desc, id: :desc).map do |post|
                 { uri: post.uri, url: post.url, published_at: post.published_at, images: post.images, ourt_image_id: post.ourt_image_id }
@@ -203,7 +217,7 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
               []
             end
     username, domain = record.acct.split('@', 2)
-    { id: record.id.to_s, review_tier: record.review_tier, sample_status: include_posts ? FollowReviewSamples.status('fediverse', record.id) : nil, handle: record.acct,
+    { id: record.id.to_s, review_tier: record.review_tier, sample_status: sample_progress&.fetch(:status, nil), sample_progress: sample_progress, handle: record.acct,
       profile_url: profile['profile_url'].presence || TagDiscoveryReviewSampleService.public_url(target&.url) || "https://#{domain}/@#{username}",
       display_name: profile['display_name'].presence || target&.display_name.to_s,
       avatar_url: profile['avatar_url'].presence || TagDiscoveryReviewSampleService.public_url(target&.avatar_remote_url),

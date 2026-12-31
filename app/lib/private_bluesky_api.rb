@@ -4,6 +4,7 @@ module PrivateBlueskyApi
   extend Redisable
 
   COOLDOWN_KEY = 'private_bluesky:api_cooldown'
+  COOLDOWN_UNTIL_KEY = 'private_bluesky:api_cooldown_until'
   FAILURE_KEY = 'private_bluesky:api_rate_limit_failures'
   SLOT_KEY = 'private_bluesky:feed_slot'
 
@@ -11,6 +12,10 @@ module PrivateBlueskyApi
 
   def cooling_down?
     with_redis { |redis| redis.exists?(COOLDOWN_KEY) }
+  end
+
+  def cooldown_seconds
+    with_redis { |redis| [redis.ttl(COOLDOWN_KEY), 0].max }
   end
 
   def claim_feed_slot
@@ -62,7 +67,9 @@ module PrivateBlueskyApi
         delay = [delay, reset_delay].max
       end
       delay = [60 * (2**[failures - 1, 6].min) + rand(15), delay].max
-      redis.set(COOLDOWN_KEY, '1', ex: [delay, redis.ttl(COOLDOWN_KEY)].max)
+      delay = [delay, redis.ttl(COOLDOWN_KEY)].max
+      redis.set(COOLDOWN_KEY, '1', ex: delay)
+      redis.set(COOLDOWN_UNTIL_KEY, now + delay, ex: delay + 1.day.to_i)
     end
   end
 end

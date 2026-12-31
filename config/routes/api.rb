@@ -378,6 +378,7 @@ namespace :api, format: false do
     post 'tag_discovery/:column_uuid/probe', to: 'tag_discovery#probe'
     get 'tag_discovery/:column_uuid/history', to: 'tag_discovery#history'
     get 'tag_discovery/:column_uuid/candidates', to: 'tag_discovery#candidates'
+    get 'tag_discovery/:column_uuid/candidates/:id/samples', to: 'tag_discovery#sample_progress'
     post 'tag_discovery/:column_uuid/candidates/:id/samples', to: 'tag_discovery#sample_candidate'
     post 'tag_discovery/:column_uuid/candidates/:id/:decision', to: 'tag_discovery#review_candidate', constraints: { decision: /approve|exclude|defer|restore/ }
     get 'tag_discovery/:column_uuid/exclusions', to: 'tag_discovery#exclusions'
@@ -386,6 +387,7 @@ namespace :api, format: false do
     post 'private_bluesky/sources', to: 'private_bluesky#add_source'
     delete 'private_bluesky/sources/:id', to: 'private_bluesky#remove_source'
     get 'private_bluesky/candidates', to: 'private_bluesky#candidates'
+    get 'private_bluesky/candidates/:id/samples', to: 'private_bluesky#sample_progress'
     post 'private_bluesky/candidates/:id/samples', to: 'private_bluesky#sample_candidate'
     post 'private_bluesky/candidates/:id/:decision', to: 'private_bluesky#review_candidate', constraints: { decision: /approve|exclude|defer|restore/ }
     get 'private_bluesky/posts', to: 'private_bluesky#posts', as: :private_bluesky_posts

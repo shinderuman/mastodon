@@ -12,6 +12,10 @@ module TagDiscoveryRateLimit
 
   module_function
 
+  def cooldown_seconds(host)
+    RedisConnection.with { |redis| [redis.ttl("tag_discovery:cooldown:#{host}"), 0].max }
+  end
+
   def check!(host, path)
     RedisConnection.with do |redis|
       remaining = redis.ttl("tag_discovery:cooldown:#{host}")

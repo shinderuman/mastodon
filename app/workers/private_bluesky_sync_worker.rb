@@ -13,10 +13,19 @@ class PrivateBlueskySyncWorker
     return if legacy_arguments.present?
 
     owner = PrivateBlueskyFeed.owner
-    return unless PrivateBlueskyFeed.sync_enabled?(owner)
+    return unless PrivateBlueskyFeed.enabled_for?(owner)
+
+    sync_enabled = PrivateBlueskyFeed.sync_enabled?(owner)
+    return unless sync_enabled || FollowReviewSamples.bluesky_waiting?
 
     with_redis_lock('private_bluesky:shared_sync', raise_on_failure: false) do
       next unless PrivateBlueskyApi.claim_feed_slot
+
+      if (sample = FollowReviewSamples.take_bluesky)
+        FollowReviewSampleWorker.new.perform_bluesky(*sample)
+        next
+      end
+      next unless sync_enabled
 
       if PrivateBlueskyFeed.discovery_enabled?(owner)
         begin

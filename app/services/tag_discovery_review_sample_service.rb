@@ -96,7 +96,11 @@ class TagDiscoveryReviewSampleService < BaseService
     conditions = record.tag_discovery_config.tag_conditions
     return unless conditions&.dig(:any)&.present?
 
-    capture_local(record, conditions: conditions, older: true) if cursor.nil?
+    if cursor.nil?
+      yield 'checking_local', nil, false if block_given?
+      capture_local(record, conditions: conditions, older: true)
+      yield 'checking_local', nil, true if block_given?
+    end
     samples = record.tag_discovery_review_posts.matching_tags(conditions)
     count = samples.sum(Arel.sql('GREATEST(jsonb_array_length(images), CASE WHEN ourt_image_id IS NOT NULL THEN 1 ELSE 0 END)'))
     return if count >= 5 && !manual
@@ -108,18 +112,21 @@ class TagDiscoveryReviewSampleService < BaseService
                elsif record.review_profile['source_host'] == domain && %w(mastodon misskey).include?(record.review_profile['source_kind'])
                  TagDiscoveryEndpoint.new(domain, kind: record.review_profile['source_kind'])
                elsif domain.present?
+                 yield 'detecting_api', "https://#{domain}", false if block_given?
                  TagDiscoveryEndpoint.new(domain).tap { |item| item.detect!(conditions[:any].first) }
                end
     return unless endpoint
 
     identifier = record.review_profile['source_id'] if record.review_profile['source_host'] == endpoint.host
     unless identifier.present?
+      yield 'fetching_profile', "https://#{endpoint.host}", false if block_given?
       profile = endpoint.account_details(record.acct)
       return unless profile.is_a?(Hash) && profile['id'].present?
 
       record.update!(review_profile: record.review_profile.merge(profile_attributes(endpoint, profile)))
       identifier = profile['id']
     end
+    yield 'fetching_posts', "https://#{endpoint.host}", false if block_given?
     posts = endpoint.account_posts(identifier, cursor: cursor)
     raise Mastodon::ValidationError, 'Invalid review posts' unless posts.is_a?(Array)
 

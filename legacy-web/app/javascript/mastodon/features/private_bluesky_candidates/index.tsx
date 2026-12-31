@@ -1,4 +1,11 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { FormattedMessage, defineMessages, useIntl } from 'react-intl';
 
@@ -46,10 +53,43 @@ interface CandidatePost {
   ourt_image_id?: string | null;
 }
 
+type SamplePhase =
+  | 'queued'
+  | 'waiting_api'
+  | 'waiting_lock'
+  | 'waiting_cooldown'
+  | 'waiting_page'
+  | 'checking_local'
+  | 'detecting_api'
+  | 'fetching_profile'
+  | 'fetching_posts'
+  | 'complete'
+  | 'failed';
+
+interface SampleProgress {
+  status: string;
+  phase: SamplePhase;
+  revision?: number;
+  page?: number;
+  attempts?: number;
+  initial_images?: number | null;
+  next_at?: number | null;
+  updated_at?: number;
+  endpoint?: string | null;
+  reason?: 'expired' | 'retry_limit' | 'rate_limit' | 'queue_error' | null;
+  error?: string | null;
+}
+
+interface SampleResponse {
+  status: string | null;
+  progress: SampleProgress | null;
+}
+
 interface Candidate {
   id: string;
   review_tier: Tier | null;
   sample_status?: string | null;
+  sample_progress?: SampleProgress | null;
   did?: string;
   profile_url?: string;
   handle: string;
@@ -149,6 +189,72 @@ const messages = defineMessages({
   image: { id: 'deck.private_bluesky.image', defaultMessage: 'Open image' },
 });
 
+const samplePhases = defineMessages({
+  queued: {
+    id: 'deck.private_bluesky.sample_queued',
+    defaultMessage: 'Waiting for a worker',
+  },
+  waiting_api: {
+    id: 'deck.private_bluesky.sample_waiting_api',
+    defaultMessage: 'Waiting for a Bluesky API slot',
+  },
+  waiting_lock: {
+    id: 'deck.private_bluesky.sample_waiting_lock',
+    defaultMessage: 'Waiting for another review to finish',
+  },
+  waiting_cooldown: {
+    id: 'deck.private_bluesky.sample_waiting_cooldown',
+    defaultMessage: 'Waiting for the API rate limit',
+  },
+  waiting_page: {
+    id: 'deck.private_bluesky.sample_waiting_page',
+    defaultMessage: 'Waiting for the next page',
+  },
+  checking_local: {
+    id: 'deck.private_bluesky.sample_checking_local',
+    defaultMessage: 'Checking saved images',
+  },
+  detecting_api: {
+    id: 'deck.private_bluesky.sample_detecting_api',
+    defaultMessage: 'Detecting the server API',
+  },
+  fetching_profile: {
+    id: 'deck.private_bluesky.sample_fetching_profile',
+    defaultMessage: 'Fetching the account profile',
+  },
+  fetching_posts: {
+    id: 'deck.private_bluesky.sample_fetching_posts',
+    defaultMessage: 'Fetching posts',
+  },
+  complete: {
+    id: 'deck.private_bluesky.sample_complete',
+    defaultMessage: 'Additional retrieval complete',
+  },
+  failed: {
+    id: 'deck.private_bluesky.sample_failed',
+    defaultMessage: 'Image retrieval failed',
+  },
+});
+
+const sampleReasons = defineMessages({
+  expired: {
+    id: 'deck.private_bluesky.sample_expired',
+    defaultMessage: 'The job stopped updating before its deadline',
+  },
+  retry_limit: {
+    id: 'deck.private_bluesky.sample_retry_limit',
+    defaultMessage: 'The retry limit was reached',
+  },
+  rate_limit: {
+    id: 'deck.private_bluesky.sample_rate_limit',
+    defaultMessage: 'The API rate limit persisted after the maximum retries',
+  },
+  queue_error: {
+    id: 'deck.private_bluesky.sample_queue_error',
+    defaultMessage: 'The job could not be queued',
+  },
+});
+
 const profileUrl = (candidate: Candidate) =>
   candidate.profile_url ?? `https://bsky.app/profile/${candidate.did ?? ''}`;
 const postUrl = (candidate: Candidate, post: CandidatePost) =>
@@ -157,54 +263,77 @@ const postUrl = (candidate: Candidate, post: CandidatePost) =>
 
 // Keep the link evidence in the API response; resolve its images through the
 // same browser-side proxy and cache as the normal OurtAI gallery.
-function useOurtReviewPosts(posts: CandidatePost[] | undefined) {
+function useOurtReviewPosts(
+  candidateKey: string | undefined,
+  posts: CandidatePost[] | undefined,
+) {
+  const entry = useMemo(
+    () => ({
+      key: candidateKey,
+      images: new Map<string, Image[]>(),
+      urls: [] as string[],
+    }),
+    [candidateKey],
+  );
   const [resolved, setResolved] = useState<{
-    posts: CandidatePost[];
+    entry: typeof entry;
     images: Map<string, Image[]>;
   }>();
+
+  // Keep already resolved images alive when another page arrives. Release them
+  // when leaving the candidate instead of recreating every image on each poll.
+  useEffect(
+    () => () => {
+      entry.urls.forEach((url) => {
+        URL.revokeObjectURL(url);
+      });
+      entry.urls.length = 0;
+      entry.images.clear();
+    },
+    [entry],
+  );
 
   useEffect(() => {
     if (!posts) return;
     const controller = new AbortController();
-    const urls: string[] = [];
     const isDisposed = () => controller.signal.aborted;
     const resolve = async () => {
       for (const post of posts) {
         if (isDisposed()) return;
-        if (!post.ourt_image_id || post.images.length) continue;
+        if (
+          !post.ourt_image_id ||
+          post.images.length ||
+          entry.images.has(post.ourt_image_id)
+        )
+          continue;
         const images = await getOurtImages(post.ourt_image_id).catch(() => []);
         if (isDisposed()) return;
         const results = images.map(({ blob }) => {
           const url = URL.createObjectURL(blob);
-          urls.push(url);
+          entry.urls.push(url);
           return { url, preview: url, description: '' };
         });
-        setResolved((current) => ({
-          posts,
-          images: new Map(current?.posts === posts ? current.images : []).set(
-            post.uri,
-            results,
-          ),
-        }));
+        entry.images.set(post.ourt_image_id, results);
+        setResolved({ entry, images: new Map(entry.images) });
       }
     };
     void resolve();
     return () => {
       controller.abort();
-      urls.forEach((url) => {
-        URL.revokeObjectURL(url);
-      });
     };
-  }, [posts]);
+  }, [entry, posts]);
 
-  const images = resolved?.posts === posts ? resolved?.images : undefined;
-  return {
-    posts: (posts ?? []).map((post) => ({
-      ...post,
-      images: images?.get(post.uri) ?? post.images,
-    })),
-    loaded: images,
-  };
+  const images = resolved?.entry === entry ? resolved.images : undefined;
+  const loaded = new Map<string, Image[]>();
+  const resolvedPosts = (posts ?? []).map((post) => {
+    const result =
+      post.ourt_image_id && !post.images.length
+        ? images?.get(post.ourt_image_id)
+        : undefined;
+    if (result) loaded.set(post.uri, result);
+    return { ...post, images: result ?? post.images };
+  });
+  return { posts: resolvedPosts, loaded };
 }
 
 const PrivateBlueskyCandidates: React.FC<{
@@ -253,52 +382,89 @@ const PrivateBlueskyCandidates: React.FC<{
   const detailView = view === 'detail';
   const pageSize = detailView ? 1 : LIST_PAGE_SIZE;
   const candidate = detailView ? data?.items[0] : undefined;
-  const reviewPosts = useOurtReviewPosts(candidate?.posts);
+  const reviewPosts = useOurtReviewPosts(
+    candidate ? `${endpoint}/${candidate.id}` : undefined,
+    candidate?.posts,
+  );
   const sampleCount = reviewPosts.posts.reduce(
     (count, post) => count + post.images.length,
     0,
   );
-  const waitingForOurt = reviewPosts.posts.some(
-    (post) =>
-      post.ourt_image_id &&
-      !post.images.length &&
-      !reviewPosts.loaded?.has(post.uri),
+  const ourtPosts = (candidate?.posts ?? []).filter(
+    (post) => post.ourt_image_id && !post.images.length,
   );
+  const ourtLoaded = ourtPosts.filter((post) =>
+    reviewPosts.loaded.has(post.uri),
+  ).length;
+  const ourtFailed = ourtPosts.filter(
+    (post) => reviewPosts.loaded.get(post.uri)?.length === 0,
+  ).length;
+  const waitingForOurt = ourtLoaded < ourtPosts.length;
   const sampleCandidateId = candidate?.id;
   const sampleStatus = candidate?.sample_status;
+  const sampleProgress = candidate?.sample_progress;
+  const sampleRevision = sampleProgress?.revision ?? 0;
 
   const [manualSampleId, setManualSampleId] = useState<string>();
+  const [samplePollErrorId, setSamplePollErrorId] = useState<string>();
   const sampleRequesting =
     manualSampleId === sampleCandidateId && !!sampleCandidateId;
+  const samplePollError =
+    samplePollErrorId === sampleCandidateId && !!sampleCandidateId;
 
-  const requestSamples = useCallback(
-    async (id: string, manual: boolean, signal?: AbortSignal) => {
-      let status: string;
-      try {
-        const { data: result } = await api().post<{ status: string }>(
-          `${endpoint}/${encodeURIComponent(id)}/samples`,
-          { manual },
-          { signal },
-        );
-        status = result.status;
-      } catch (requestError) {
-        if (signal?.aborted) return;
-        if (manual) dispatch(showAlertForError(requestError));
-        status = 'failed';
-      }
-      if (signal?.aborted) return;
+  const applySampleStatus = useCallback(
+    (id: string, response: SampleResponse) => {
       setData((current) =>
         current?.items[0]?.id === id
           ? {
               ...current,
               items: current.items.map((item) =>
-                item.id === id ? { ...item, sample_status: status } : item,
+                item.id === id
+                  ? {
+                      ...item,
+                      sample_status: response.status,
+                      sample_progress: response.progress,
+                    }
+                  : item,
               ),
             }
           : current,
       );
     },
-    [dispatch, endpoint],
+    [],
+  );
+
+  const requestSamples = useCallback(
+    async (
+      id: string,
+      manual: boolean,
+      initialImages: number,
+      signal?: AbortSignal,
+    ) => {
+      let response: SampleResponse;
+      try {
+        const { data: result } = await api().post<SampleResponse>(
+          `${endpoint}/${encodeURIComponent(id)}/samples`,
+          { manual, initial_images: initialImages },
+          { signal, timeout: 30_000 },
+        );
+        response = result;
+      } catch (requestError) {
+        if (signal?.aborted) return;
+        if (manual) dispatch(showAlertForError(requestError));
+        response = {
+          status: 'failed',
+          progress: {
+            status: 'failed',
+            phase: 'failed',
+            reason: 'queue_error',
+          },
+        };
+      }
+      if (signal?.aborted) return;
+      applySampleStatus(id, response);
+    },
+    [applySampleStatus, dispatch, endpoint],
   );
 
   useEffect(() => {
@@ -311,7 +477,12 @@ const PrivateBlueskyCandidates: React.FC<{
     )
       return;
     const controller = new AbortController();
-    void requestSamples(sampleCandidateId, false, controller.signal);
+    void requestSamples(
+      sampleCandidateId,
+      false,
+      sampleCount,
+      controller.signal,
+    );
     return () => {
       controller.abort();
     };
@@ -328,54 +499,88 @@ const PrivateBlueskyCandidates: React.FC<{
     if (!sampleCandidateId || sampleRequesting || sampleStatus === 'pending')
       return;
     setManualSampleId(sampleCandidateId);
-    void requestSamples(sampleCandidateId, true).finally(() => {
+    setSamplePollErrorId(undefined);
+    void requestSamples(sampleCandidateId, true, sampleCount).finally(() => {
       setManualSampleId((current) =>
         current === sampleCandidateId ? undefined : current,
       );
     });
-  }, [requestSamples, sampleCandidateId, sampleRequesting, sampleStatus]);
+  }, [
+    requestSamples,
+    sampleCandidateId,
+    sampleCount,
+    sampleRequesting,
+    sampleStatus,
+  ]);
 
   useEffect(() => {
     if (!sampleCandidateId || sampleStatus !== 'pending' || loading) return;
     const controller = new AbortController();
+    let timer: number | undefined;
+    const isDisposed = () => controller.signal.aborted;
+    let seenRevision = sampleRevision;
     const poll = async () => {
+      if (isDisposed()) return;
       try {
-        const { data: page } = await api().get<CandidatePage>(endpoint, {
-          params: {
-            state: tab,
-            tier,
-            order,
-            offset,
-            limit: 1,
-            candidate_id: sampleCandidateId,
-            include_posts: true,
-          },
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        const updated = page.items[0];
-        if (updated?.sample_status !== 'pending') {
-          setData((current) =>
-            current?.items[0]?.id === sampleCandidateId ? page : current,
-          );
+        const { data: response } = await api().get<SampleResponse>(
+          `${endpoint}/${encodeURIComponent(sampleCandidateId)}/samples`,
+          { signal: controller.signal, timeout: 15_000 },
+        );
+        if (isDisposed()) return;
+        const revision = response.progress?.revision ?? 0;
+        if (revision !== seenRevision || response.status !== 'pending') {
+          // Fetch the full gallery only when a page has been saved or the job
+          // finishes. Do not reset the scroll position or the open image.
+          const { data: page } = await api().get<CandidatePage>(endpoint, {
+            params: {
+              state: tab,
+              tier,
+              order,
+              offset,
+              limit: 1,
+              candidate_id: sampleCandidateId,
+              include_posts: true,
+            },
+            signal: controller.signal,
+            timeout: 30_000,
+          });
+          if (isDisposed()) return;
+          if (page.items[0]?.id === sampleCandidateId) {
+            setData((current) =>
+              current?.items[0]?.id === sampleCandidateId ? page : current,
+            );
+            seenRevision = page.items[0].sample_progress?.revision ?? revision;
+          }
+        } else {
+          applySampleStatus(sampleCandidateId, response);
         }
+        setSamplePollErrorId((current) =>
+          current === sampleCandidateId ? undefined : current,
+        );
       } catch {
-        // The next poll can recover from a temporary connection error.
+        if (!isDisposed()) setSamplePollErrorId(sampleCandidateId);
+      } finally {
+        if (!isDisposed())
+          timer = window.setTimeout(() => {
+            void poll();
+          }, 5000);
       }
     };
-    const timer = window.setInterval(() => {
+    timer = window.setTimeout(() => {
       void poll();
     }, 5000);
     return () => {
       controller.abort();
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
   }, [
+    applySampleStatus,
     endpoint,
     loading,
     offset,
     order,
     sampleCandidateId,
+    sampleRevision,
     sampleStatus,
     tab,
     tier,
@@ -875,6 +1080,164 @@ const PrivateBlueskyCandidates: React.FC<{
                       />
                     )}
                   </button>
+                  <div
+                    className='private-bluesky-review__sample-progress'
+                    role='status'
+                    aria-live='polite'
+                  >
+                    <span>
+                      <FormattedMessage
+                        id='deck.private_bluesky.sample_count'
+                        defaultMessage='Review images: {count}'
+                        values={{ count: sampleCount }}
+                      />
+                      {sampleProgress?.initial_images != null && (
+                        <>
+                          {' · '}
+                          <FormattedMessage
+                            id='deck.private_bluesky.sample_added'
+                            defaultMessage='Added {count}'
+                            values={{
+                              count: Math.max(
+                                0,
+                                sampleCount - sampleProgress.initial_images,
+                              ),
+                            }}
+                          />
+                        </>
+                      )}
+                    </span>
+                    {sampleProgress && (
+                      <>
+                        <strong>
+                          {intl.formatMessage(
+                            samplePhases[sampleProgress.phase],
+                          )}
+                        </strong>
+                        {sampleStatus === 'pending' &&
+                          sampleProgress.page != null && (
+                            <span>
+                              <FormattedMessage
+                                id='deck.private_bluesky.sample_page'
+                                defaultMessage='Page {page} of up to 3'
+                                values={{ page: sampleProgress.page }}
+                              />
+                            </span>
+                          )}
+                        {sampleStatus === 'pending' &&
+                          !!sampleProgress.attempts && (
+                            <span>
+                              <FormattedMessage
+                                id='deck.private_bluesky.sample_retry'
+                                defaultMessage='Retry {attempts} / 8'
+                                values={{ attempts: sampleProgress.attempts }}
+                              />
+                            </span>
+                          )}
+                        {sampleStatus === 'pending' &&
+                          sampleProgress.next_at != null && (
+                            <span>
+                              {intl.formatMessage(
+                                sampleProgress.phase === 'waiting_api'
+                                  ? {
+                                      id: 'deck.private_bluesky.sample_earliest',
+                                      defaultMessage:
+                                        'Earliest retrieval: {time}',
+                                    }
+                                  : {
+                                      id: 'deck.private_bluesky.sample_next',
+                                      defaultMessage: 'Next attempt: {time}',
+                                    },
+                                {
+                                  time: intl.formatTime(
+                                    sampleProgress.next_at * 1000,
+                                    {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                      second: '2-digit',
+                                    },
+                                  ),
+                                },
+                              )}
+                            </span>
+                          )}
+                        {sampleStatus === 'pending' &&
+                          sampleProgress.updated_at != null && (
+                            <span>
+                              <FormattedMessage
+                                id='deck.private_bluesky.sample_updated'
+                                defaultMessage='Last update: {time}'
+                                values={{
+                                  time: intl.formatTime(
+                                    sampleProgress.updated_at * 1000,
+                                    {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                      second: '2-digit',
+                                    },
+                                  ),
+                                }}
+                              />
+                            </span>
+                          )}
+                        {sampleStatus === 'pending' &&
+                          sampleProgress.endpoint && (
+                            <span>{sampleProgress.endpoint}</span>
+                          )}
+                        {sampleProgress.reason && (
+                          <span>
+                            {intl.formatMessage(
+                              sampleReasons[sampleProgress.reason],
+                            )}
+                          </span>
+                        )}
+                        {sampleProgress.error &&
+                          (sampleStatus === 'failed' ||
+                            sampleProgress.phase === 'waiting_cooldown') && (
+                            <span className='private-bluesky-review__sample-error'>
+                              {sampleProgress.error}
+                            </span>
+                          )}
+                      </>
+                    )}
+                    {samplePollError && (
+                      <span>
+                        <FormattedMessage
+                          id='deck.private_bluesky.sample_poll_error'
+                          defaultMessage='Unable to check retrieval status; retrying'
+                        />
+                      </span>
+                    )}
+                    {waitingForOurt && (
+                      <span>
+                        <FormattedMessage
+                          id='deck.private_bluesky.sample_ourt_progress'
+                          defaultMessage='Loading OurtAI images: {loaded} / {total} posts'
+                          values={{
+                            loaded: ourtLoaded,
+                            total: ourtPosts.length,
+                          }}
+                        />
+                      </span>
+                    )}
+                    {ourtFailed > 0 && (
+                      <span>
+                        <FormattedMessage
+                          id='deck.private_bluesky.sample_ourt_failed'
+                          defaultMessage='OurtAI image retrieval failed: {count} posts'
+                          values={{ count: ourtFailed }}
+                        />
+                      </span>
+                    )}
+                    {sampleCount < 5 && sampleStatus === 'complete' && (
+                      <span>
+                        <FormattedMessage
+                          id='deck.private_bluesky.sample_shortage'
+                          defaultMessage='Fewer than 5 images available'
+                        />
+                      </span>
+                    )}
+                  </div>
                   {data?.collecting && (
                     <p className='private-bluesky-review__last'>
                       <FormattedMessage
@@ -922,45 +1285,6 @@ const PrivateBlueskyCandidates: React.FC<{
                       {intl.formatMessage(messages.muted)}
                     </p>
                   )}
-                  <p className='private-bluesky-review__last'>
-                    <FormattedMessage
-                      id='deck.private_bluesky.sample_count'
-                      defaultMessage='Review images: {count}'
-                      values={{ count: sampleCount }}
-                    />
-                    {(sampleStatus === 'pending' ||
-                      sampleRequesting ||
-                      (sampleCount < 5 && waitingForOurt)) && (
-                      <>
-                        {' '}
-                        ·{' '}
-                        <FormattedMessage
-                          id='deck.private_bluesky.sample_loading'
-                          defaultMessage='Fetching more images'
-                        />
-                      </>
-                    )}
-                    {sampleStatus === 'failed' && (
-                      <>
-                        {' '}
-                        ·{' '}
-                        <FormattedMessage
-                          id='deck.private_bluesky.sample_failed'
-                          defaultMessage='Image retrieval failed'
-                        />
-                      </>
-                    )}
-                    {sampleCount < 5 && sampleStatus === 'complete' && (
-                      <>
-                        {' '}
-                        ·{' '}
-                        <FormattedMessage
-                          id='deck.private_bluesky.sample_shortage'
-                          defaultMessage='Fewer than 5 images available'
-                        />
-                      </>
-                    )}
-                  </p>
                   <p className='private-bluesky-review__activity'>
                     {intl.formatMessage(
                       tagReview ? messages.tagImageCount : messages.imageCount,
@@ -1093,7 +1417,7 @@ const PrivateBlueskyCandidates: React.FC<{
                               target='_blank'
                               rel='noopener noreferrer'
                             >
-                              {reviewPosts.loaded?.has(post.uri) ? (
+                              {reviewPosts.loaded.has(post.uri) ? (
                                 <FormattedMessage
                                   id='deck.discovery.ourt_open'
                                   defaultMessage='Open artwork on OurtAI'

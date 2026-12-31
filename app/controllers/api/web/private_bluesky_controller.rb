@@ -54,7 +54,14 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
 
   def sample_candidate
     candidate = PrivateBlueskyCandidate.where(account: current_account).find(params[:id])
-    render json: { status: FollowReviewSamples.request('bluesky', candidate.id, manual: truthy_param?(:manual)) }
+    initial_images = [params[:initial_images].to_s.to_i, 0].max if params.key?(:initial_images)
+    FollowReviewSamples.request('bluesky', candidate.id, manual: truthy_param?(:manual), initial_images: initial_images)
+    render_sample_progress('bluesky', candidate.id)
+  end
+
+  def sample_progress
+    candidate = PrivateBlueskyCandidate.where(account: current_account).find(params[:id])
+    render_sample_progress('bluesky', candidate.id)
   end
 
   def review_candidate
@@ -157,13 +164,19 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
     not_found unless session_user && session_user.id == current_user.id && PrivateBlueskyFeed.enabled_for?(current_account)
   end
 
+  def render_sample_progress(kind, id)
+    progress = FollowReviewSamples.progress(kind, id)
+    render json: { status: progress&.fetch(:status, nil), progress: progress }
+  end
+
   def private_response!
     response.headers['Cache-Control'] = 'private, no-store'
   end
 
   def candidate_json(candidate, include_posts)
+    sample_progress = FollowReviewSamples.progress('bluesky', candidate.id) if include_posts
     posts = include_posts ? candidate_posts(candidate) : []
-    { id: candidate.id.to_s, review_tier: candidate.review_tier, sample_status: include_posts ? FollowReviewSamples.status('bluesky', candidate.id) : nil, did: candidate.did, handle: candidate.handle.presence || candidate.did,
+    { id: candidate.id.to_s, review_tier: candidate.review_tier, sample_status: sample_progress&.fetch(:status, nil), sample_progress: sample_progress, did: candidate.did, handle: candidate.handle.presence || candidate.did,
       display_name: candidate.display_name, avatar_url: candidate.avatar_url, description: candidate.description,
       image_count: candidate.read_attribute(:image_count).to_i, last_post_at: candidate.last_post_at, posts: posts }
   end
