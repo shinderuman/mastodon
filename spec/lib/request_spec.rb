@@ -51,6 +51,11 @@ RSpec.describe Request do
       end
     end
 
+    it 'allows external polling to extend the read timeout while preserving the total deadline' do
+      request = described_class.new(:get, 'https://example.com', read_timeout: 20)
+      expect(request.instance_variable_get(:@options)[:timeout_options]).to include(connect_timeout: 5, read_timeout: 20, read_deadline: 30)
+    end
+
     def initialized_url_value
       subject.instance_variable_get(:@url).to_s
     end

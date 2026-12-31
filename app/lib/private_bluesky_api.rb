@@ -26,7 +26,7 @@ module PrivateBlueskyApi
     FeedApiErrorNotificationWorker.with_request(:get, uri) do
       raise Mastodon::ValidationError, 'Bluesky API is temporarily rate limited' if cooling_down?
 
-      Request.new(:get, uri.to_s).perform do |response|
+      Request.new(:get, uri.to_s, read_timeout: 20).perform do |response|
         if response.code == 429
           apply_cooldown(response)
         elsif response.code == 200

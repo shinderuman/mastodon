@@ -90,7 +90,7 @@ class Request
 
   attr_reader :headers, :signing_keypair
 
-  def initialize(verb, url, **options)
+  def initialize(verb, url, read_timeout: TIMEOUT[:read_timeout], **options)
     raise ArgumentError if url.blank?
 
     @verb        = verb
@@ -104,7 +104,7 @@ class Request
     }.merge(options).merge(
       socket_class: use_proxy? || @allow_local ? ProxySocket : Socket,
       timeout_class: PerOperationWithDeadline,
-      timeout_options: TIMEOUT
+      timeout_options: TIMEOUT.merge(read_timeout: read_timeout)
     )
     @options     = @options.merge(proxy_url) if use_proxy?
     @headers     = {}

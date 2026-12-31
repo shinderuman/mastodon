@@ -1,6 +1,11 @@
 # frozen_string_literal: true
 
 class TagDiscoveryReviewSampleService < BaseService
+  class Unavailable < Mastodon::ValidationError; end
+
+  UNAVAILABLE_CODES = [401, 403, 404, 410].freeze
+  SUPPORTED_KINDS = %w(mastodon misskey).freeze
+
   def self.public_url(value)
     return unless value.is_a?(String)
 
@@ -14,23 +19,11 @@ class TagDiscoveryReviewSampleService < BaseService
 
   def call(record)
     conditions = record.tag_discovery_config.tag_conditions
-    source = record.tag_discovery_config.tag_discovery_sources.find_by(host: record.source_host)
     capture_local(record, conditions: conditions) if record.review_sample_started_at.nil?
-    return finish(record, conditions) unless source && conditions&.dig(:any)&.present?
+    return finish(record, conditions) unless conditions&.dig(:any)&.present?
 
-    endpoint = TagDiscoveryEndpoint.new(source.host, kind: source.kind)
     started_at = record.review_sample_started_at || Time.current
-    if record.review_sample_started_at.nil?
-      identifier = record.review_profile['source_id'] if record.review_profile['source_host'] == source.host
-      profile = endpoint.account_details(record.acct, identifier: identifier)
-      raise Mastodon::ValidationError, 'Invalid review profile' unless profile.is_a?(Hash) && profile['id'].present?
-
-      record.update!(review_profile: record.review_profile.merge(profile_attributes(endpoint, profile)), review_sample_started_at: started_at)
-    end
-
-    cursor = record.review_sample_cursor
-    posts = endpoint.account_posts(record.review_profile.fetch('source_id'), cursor: cursor)
-    raise Mastodon::ValidationError, 'Invalid review posts' unless posts.is_a?(Array)
+    endpoint, posts, cursor = sample_page(record, cursor: record.review_sample_cursor, refresh_profile: record.review_sample_started_at.nil?)
     return unless record.reload.review_pending?
 
     posts.each { |entry| capture_post(record, endpoint, entry, conditions) }
@@ -39,7 +32,7 @@ class TagDiscoveryReviewSampleService < BaseService
     if next_cursor.blank? || next_cursor == cursor || (dates.present? && dates.max < started_at - 7.days)
       finish(record, conditions)
     else
-      record.update!(review_sample_cursor: next_cursor, review_sample_next_at: 1.minute.from_now)
+      record.update!(review_sample_started_at: started_at, review_sample_cursor: next_cursor, review_sample_next_at: 1.minute.from_now)
     end
   end
 
@@ -50,9 +43,20 @@ class TagDiscoveryReviewSampleService < BaseService
 
     author = endpoint.kind == 'mastodon' ? entry['account'] : entry['user']
     if author.is_a?(Hash)
-      attrs = profile_attributes(endpoint, author)
-      attrs = attrs.except('source_id', 'source_host') unless record.source_host == endpoint.host
-      record.update!(review_profile: record.review_profile.merge(attrs.reject { |_, value| value.blank? }))
+      record.with_lock do
+        return unless record.review_pending?
+
+        attrs = profile_attributes(endpoint, author)
+        saved_host = record.review_profile['source_host'].presence || record.source_host
+        attrs = attrs.except('source_id', 'source_host', 'source_kind') unless saved_host == endpoint.host
+        previous = record.review_profile
+        attributes = previous.merge(attrs.reject { |_, value| value.blank? })
+        updates = { review_profile: attributes }
+        if record.review_sample_cursor.present? && %w(source_id source_host source_kind).any? { |key| previous[key] != attributes[key] }
+          updates.merge!(review_sample_started_at: nil, review_sample_cursor: nil)
+        end
+        record.update!(updates)
+      end
     end
     capture_post(record, endpoint, entry, conditions)
   end
@@ -105,30 +109,9 @@ class TagDiscoveryReviewSampleService < BaseService
     count = samples.sum(Arel.sql('GREATEST(jsonb_array_length(images), CASE WHEN ourt_image_id IS NOT NULL THEN 1 ELSE 0 END)'))
     return if count >= 5 && !manual
 
-    source = record.tag_discovery_config.tag_discovery_sources.find_by(host: record.source_host)
-    domain = record.acct.split('@', 2).last
-    endpoint = if source
-                 TagDiscoveryEndpoint.new(source.host, kind: source.kind)
-               elsif record.review_profile['source_host'] == domain && %w(mastodon misskey).include?(record.review_profile['source_kind'])
-                 TagDiscoveryEndpoint.new(domain, kind: record.review_profile['source_kind'])
-               elsif domain.present?
-                 yield 'detecting_api', "https://#{domain}", false if block_given?
-                 TagDiscoveryEndpoint.new(domain).tap { |item| item.detect!(conditions[:any].first) }
-               end
-    return unless endpoint
-
-    identifier = record.review_profile['source_id'] if record.review_profile['source_host'] == endpoint.host
-    unless identifier.present?
-      yield 'fetching_profile', "https://#{endpoint.host}", false if block_given?
-      profile = endpoint.account_details(record.acct)
-      return unless profile.is_a?(Hash) && profile['id'].present?
-
-      record.update!(review_profile: record.review_profile.merge(profile_attributes(endpoint, profile)))
-      identifier = profile['id']
+    endpoint, posts, cursor = sample_page(record, cursor: cursor, refresh_profile: cursor.nil?) do |phase, url|
+      yield phase, url, false if block_given?
     end
-    yield 'fetching_posts', "https://#{endpoint.host}", false if block_given?
-    posts = endpoint.account_posts(identifier, cursor: cursor)
-    raise Mastodon::ValidationError, 'Invalid review posts' unless posts.is_a?(Array)
 
     posts.each { |entry| capture_post(record, endpoint, entry, conditions) }
     next_cursor = posts.last&.fetch('id', nil)
@@ -137,6 +120,79 @@ class TagDiscoveryReviewSampleService < BaseService
   end
 
   private
+
+  # The patrol source can return federated accounts whose remote cache has
+  # already been removed. Use the author's own server for subsequent requests
+  # and use the patrol API as a fallback. IDs and cursors are server-specific.
+  def sample_page(record, cursor:, refresh_profile:)
+    domain = record.acct.split('@', 2).last
+    sources = record.tag_discovery_config.tag_discovery_sources.where(host: [domain, record.source_host]).index_by(&:host)
+    saved = record.review_profile
+    hosts = [domain, sources[record.source_host]&.host].compact.uniq
+    hosts.unshift(saved['source_host']) if cursor.present? && hosts.include?(saved['source_host'])
+    last_error = nil
+    transient_error = nil
+
+    hosts.uniq.each do |host|
+      kind = sources[host]&.kind
+      kind ||= saved['source_kind'] if saved['source_host'] == host && SUPPORTED_KINDS.include?(saved['source_kind'])
+      endpoint = TagDiscoveryEndpoint.new(host, kind: kind)
+      unless endpoint.kind
+        yield 'detecting_api', "https://#{host}" if block_given?
+        next unless endpoint.detect_account_api!
+      end
+
+      same_endpoint = saved['source_host'] == host && saved['source_kind'] == endpoint.kind
+      identifier = same_endpoint ? saved['source_id'] : nil
+      page_cursor = identifier.present? ? cursor : nil
+      profile = nil
+      if refresh_profile || identifier.blank?
+        yield 'fetching_profile', "https://#{host}" if block_given?
+        profile = lookup_profile(endpoint, record.acct, identifier)
+        raise Mastodon::ValidationError, 'Invalid review profile' unless profile.is_a?(Hash) && profile['id'].present?
+
+        page_cursor = nil if profile['id'] != identifier
+        identifier = profile['id']
+      end
+
+      yield 'fetching_posts', "https://#{host}" if block_given?
+      posts = endpoint.account_posts(identifier, cursor: page_cursor)
+      raise Mastodon::ValidationError, 'Invalid review posts' unless posts.is_a?(Array)
+
+      if profile
+        record.with_lock do
+          previous = record.review_profile
+          attributes = previous.merge(profile_attributes(endpoint, profile))
+          reset_scan = record.review_sample_cursor.present? && %w(source_host source_kind source_id).any? { |key| previous[key] != attributes[key] }
+          updates = { review_profile: attributes }
+          updates.merge!(review_sample_started_at: nil, review_sample_cursor: nil) if reset_scan
+          record.update!(updates)
+        end
+      end
+      return [endpoint, posts, page_cursor]
+    rescue Mastodon::UnexpectedResponseError => e
+      raise unless UNAVAILABLE_CODES.include?(e.response&.code)
+
+      last_error = e
+    rescue Mastodon::HostValidationError => e
+      last_error = e
+    rescue *Mastodon::HTTP_CONNECTION_ERRORS => e
+      transient_error = e
+    end
+
+    raise transient_error if transient_error
+
+    raise Unavailable, "Review account API unavailable for #{record.acct} (#{hosts.uniq.join(', ')})", cause: last_error
+  end
+
+  def lookup_profile(endpoint, acct, identifier)
+    endpoint.account_details(acct, identifier: identifier)
+  rescue Mastodon::UnexpectedResponseError => e
+    raise unless identifier.present? && [404, 410].include?(e.response&.code)
+
+    # A formerly known ID may have disappeared after the remote cache expired.
+    endpoint.account_details(acct)
+  end
 
   def finish(record, conditions)
     posts = record.tag_discovery_review_posts

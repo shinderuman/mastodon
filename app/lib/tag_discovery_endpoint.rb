@@ -41,12 +41,18 @@ class TagDiscoveryEndpoint
     @kind = kind
   end
 
-  def detect!(tag)
+  # Account sampling only requires the account API. Tag search availability
+  # is checked separately when registering a patrol source.
+  def detect_account_api!
     @kind = if mastodon_instance?('/api/v2/instance') || mastodon_instance?('/api/v1/instance')
               'mastodon'
             elsif misskey_instance?
               'misskey'
             end
+  end
+
+  def detect!(tag)
+    detect_account_api!
     raise Mastodon::ValidationError, 'Unsupported server API (Mastodon v2/v1 and Misskey meta)' unless kind
 
     posts(tag, limit: 1)
@@ -117,12 +123,12 @@ class TagDiscoveryEndpoint
     uri.query_values = query if query.present?
     options = json ? { json: json } : {}
     FeedApiErrorNotificationWorker.with_request(verb, uri) do
-      Request.new(verb, uri.to_s, **options).perform do |response|
+      Request.new(verb, uri.to_s, read_timeout: 20, **options).perform do |response|
         if response.code == 429
           TagDiscoveryRateLimit.limited!(host, response)
           Rails.logger.warn("Tag discovery API #{host}#{path}: HTTP 429, Retry-After=#{response.headers['Retry-After']}")
         end
-        return nil if optional && [400, 404, 405].include?(response.code)
+        return nil if optional && [400, 401, 403, 404, 405, 410].include?(response.code)
         raise Mastodon::UnexpectedResponseError, response unless response.code == 200
 
         JSON.parse(response.body.to_s)
