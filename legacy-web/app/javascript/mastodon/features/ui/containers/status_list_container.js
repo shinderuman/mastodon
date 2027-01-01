@@ -7,7 +7,7 @@ import { debounce } from 'lodash';
 import { scrollTopTimeline, loadPending } from '@/mastodon/actions/timelines';
 import { isNonStatusId } from '@/mastodon/actions/timelines_typed';
 import StatusList from '@/mastodon/components/status_list';
-import { matchesPrivateBlueskyColumnTags, mergePrivateBlueskyTimeline, selectedPrivateBlueskySources } from '../util/private_bluesky';
+import { isPrivateBlueskyPostVisible, mergePrivateBlueskyTimeline, selectedPrivateBlueskySources } from '../util/private_bluesky';
 import { me } from '@/mastodon/initial_state';
 
 const makeGetStatusIds = (pending = false) => createSelector([
@@ -66,7 +66,7 @@ const makeMapStateToProps = () => {
     const selected = selectedPrivateBlueskySources(state);
     const externalIds = includePrivateBluesky ? external.get('items').filter(id => {
       const status = state.statuses.get(id);
-      return selected.includes(status?.get('private_bluesky_did')) && matchesPrivateBlueskyColumnTags(status.get('private_bluesky_tags', ImmutableList(['AIイラスト'])), privateBlueskyTag, privateBlueskyTagFilters);
+      return isPrivateBlueskyPostVisible(status, selected, privateBlueskyTag, privateBlueskyTagFilters);
     }).toList() : ImmutableList();
     return {
       statusIds: includePrivateBluesky ? mergePrivateBlueskyTimeline(nativeIds, externalIds, state.statuses, state.getIn(['timelines', timelineId, 'mixedLiveIds'])) : nativeIds,

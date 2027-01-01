@@ -766,7 +766,10 @@ const CandidateReview: React.FC<{
             include_posts: detailView,
             ...(batchReview
               ? { resume_id: position.candidateId }
-              : { candidate_id: position.candidateId }),
+              : {
+                  candidate_id: position.candidateId,
+                  ...(tagReview && { resume_id: position.candidateId }),
+                }),
           },
           signal: controller.signal,
         });
@@ -804,6 +807,7 @@ const CandidateReview: React.FC<{
     revision,
     storageKey,
     tab,
+    tagReview,
     tier,
   ]);
 
@@ -1775,6 +1779,7 @@ const PrivateBlueskyCandidates: React.FC<{
   initialTab?: State;
   initialProvider?: DeckReviewProvider;
   initialCandidateDid?: string;
+  initialFollowCandidate?: { id: string; state: State };
   onClose?: () => void;
 }> = ({
   multiColumn,
@@ -1782,6 +1787,7 @@ const PrivateBlueskyCandidates: React.FC<{
   initialTab,
   initialProvider,
   initialCandidateDid,
+  initialFollowCandidate,
   onClose,
 }) => {
   const intl = useIntl();
@@ -1799,6 +1805,7 @@ const PrivateBlueskyCandidates: React.FC<{
     initialCandidateDid ??
     (!multiColumn ? new URLSearchParams(search).get('did') ?? undefined : undefined);
   const [candidateDid, setCandidateDid] = useState(requestedDid);
+  const [followCandidate, setFollowCandidate] = useState(initialFollowCandidate);
   const [section, setSection] = useState<ManagementSection>('review');
   const [reviewTab, setReviewTab] = useState<State | undefined>(initialTab);
   const [configurations, setConfigurations] = useState<
@@ -1873,6 +1880,7 @@ const PrivateBlueskyCandidates: React.FC<{
     (event: React.MouseEvent<HTMLButtonElement>) => {
       setProvider(event.currentTarget.value as DeckReviewProvider);
       setCandidateDid(undefined);
+      setFollowCandidate(undefined);
       setSection('review');
       setReviewTab(undefined);
     },
@@ -1881,6 +1889,7 @@ const PrivateBlueskyCandidates: React.FC<{
   const changeSection = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
       setCandidateDid(undefined);
+      setFollowCandidate(undefined);
       setSection(event.currentTarget.value as ManagementSection);
     },
     [],
@@ -1888,6 +1897,7 @@ const PrivateBlueskyCandidates: React.FC<{
   const changeConfiguration = useCallback(
     (event: React.ChangeEvent<HTMLSelectElement>) => {
       setColumnUuid(event.target.value);
+      setFollowCandidate(undefined);
       setReviewTab(undefined);
     },
     [],
@@ -2052,9 +2062,14 @@ const PrivateBlueskyCandidates: React.FC<{
             <LocatedBlueskyReview key={candidateDid} did={candidateDid} />
           ) : section === 'review' ? (
             <CandidateReview
-              key={follow ? columnUuid : 'bluesky'}
+              key={follow ? `${columnUuid}:${followCandidate?.id ?? 'batch'}` : 'bluesky'}
               columnUuid={follow ? columnUuid : undefined}
               initialTab={reviewTab}
+              initialCandidate={
+                follow && followCandidate
+                  ? { ...followCandidate, offset: 0 }
+                  : undefined
+              }
             />
           ) : follow &&
             columnUuid &&

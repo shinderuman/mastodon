@@ -477,6 +477,7 @@ export const ColumnsArea = forwardRef<
                             initialTab?: DeckReviewSelection['initialTab'];
                             initialProvider?: DeckReviewSelection['provider'];
                             initialCandidateDid?: string;
+                            initialFollowCandidate?: DeckReviewSelection['followCandidate'];
                             onClose: () => void;
                           }>,
                         ) => (
@@ -486,6 +487,7 @@ export const ColumnsArea = forwardRef<
                             initialTab={review.initialTab}
                             initialProvider={review.provider}
                             initialCandidateDid={review.candidateDid}
+                            initialFollowCandidate={review.followCandidate}
                             onClose={closeReview}
                           />
                         )}

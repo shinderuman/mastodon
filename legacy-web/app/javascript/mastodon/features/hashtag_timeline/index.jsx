@@ -19,7 +19,7 @@ import ColumnHeader from 'mastodon/components/column_header';
 import { identityContextPropShape, withIdentity } from 'mastodon/identity_context';
 import { remoteTopicFeedAccess, me, localTopicFeedAccess, privateBlueskyFeed, tagDiscovery } from 'mastodon/initial_state';
 import { expandedHashtagTimeline } from 'mastodon/hashtag_timeline';
-import { selectPrivateBlueskyEnabled, selectedPrivateBlueskySources } from 'mastodon/features/ui/util/private_bluesky';
+import { hasUnreadPrivateBluesky, selectPrivateBlueskyEnabled, selectedPrivateBlueskySources } from 'mastodon/features/ui/util/private_bluesky';
 
 import StatusListContainer from '../ui/containers/status_list_container';
 
@@ -35,6 +35,8 @@ const mapStateToProps = (state, props) => {
   const privateColumnId = includeUnlisted || includeFollowers ? props.columnId : undefined;
   const timelineId = hashtagTimelineKey(props.params.id, local, privateColumnId, includeUnlisted, includeFollowers);
 
+  const includePrivateBluesky = privateBlueskyFeed && !local && props.params.id.toLowerCase() === expandedHashtagTimeline.tag.toLowerCase() && selectPrivateBlueskyEnabled(state) && !selectedPrivateBlueskySources(state).isEmpty();
+
   return ({
     local,
     includeUnlisted,
@@ -42,8 +44,8 @@ const mapStateToProps = (state, props) => {
     privateColumnId,
     timelineId,
     hasFeedAccess,
-    includePrivateBluesky: privateBlueskyFeed && !local && props.params.id.toLowerCase() === expandedHashtagTimeline.tag.toLowerCase() && selectPrivateBlueskyEnabled(state) && !selectedPrivateBlueskySources(state).isEmpty(),
-    hasUnread: state.getIn(['timelines', timelineId, 'unread']) > 0,
+    includePrivateBluesky,
+    hasUnread: state.getIn(['timelines', timelineId, 'unread']) > 0 || (includePrivateBluesky && hasUnreadPrivateBluesky(state, timelineId, props.params.id, props.params.tags)),
   });
 };
 

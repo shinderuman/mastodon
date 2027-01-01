@@ -66,6 +66,7 @@ export interface DeckReviewSelection {
   provider?: DeckReviewProvider;
   initialTab?: DeckReviewTab;
   candidateDid?: string;
+  followCandidate?: { id: string; state: DeckReviewTab };
 }
 
 export const DeckReviewContext = createContext<

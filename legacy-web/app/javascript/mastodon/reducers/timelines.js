@@ -71,7 +71,11 @@ const recordRecentNativeItems = (previous, current, timeline) => {
     const ids = map.get('items').filter(id => !isNonStatusId(id))
       .takeWhile(id => !firstId || compareId(id, firstId) > 0)
       .filterNot(id => oldItems.includes(id));
-    return prependMixedLiveIds(map, ids);
+    const oldPending = previous.getIn([timeline, 'pendingItems'], ImmutableList());
+    const pending = map.get('pendingItems').filter(id => !isNonStatusId(id) && !oldPending.includes(id) && !oldItems.includes(id));
+    const visibleUnread = !map.get('top') || map.get('retainItems') ? ids.filterNot(id => oldPending.includes(id)).size : 0;
+    const updated = pending.size || visibleUnread ? map.update('unread', unread => unread + pending.size + visibleUnread) : map;
+    return prependMixedLiveIds(updated, ids);
   });
 };
 
@@ -221,7 +225,7 @@ const filterTimeline = (timeline, state, relationship, statuses) => {
 
 const updateTop = (state, timeline, top, retainItems = false) => {
   return state.update(timeline, initialTimeline, map => map.withMutations(mMap => {
-    if (top) mMap.set('unread', mMap.get('pendingItems').size);
+    if (top) mMap.set('unread', mMap.get('pendingItems').size).delete('blueskyUnreadIds');
     mMap.set('top', top).set('retainItems', retainItems);
   }));
 };
@@ -242,7 +246,13 @@ export default function timelines(state = initialState, action) {
   switch(action.type) {
   case PRIVATE_BLUESKY_FETCH_SUCCESS:
     if (!action.arrivals?.length) return state;
-    return state.map((map, timeline) => isMixedHashtagTimeline(timeline) ? prependMixedLiveIds(map, ImmutableList(action.arrivals)) : map);
+    return state.map((map, timeline) => {
+      if (!isMixedHashtagTimeline(timeline)) return map;
+      const arrivals = ImmutableList(action.arrivals).filterNot(id => map.get('mixedLiveIds', ImmutableOrderedSet()).has(id));
+      const updated = prependMixedLiveIds(map, arrivals);
+      if (map.get('top') && !map.get('retainItems')) return updated;
+      return updated.update('blueskyUnreadIds', ImmutableOrderedSet(), ids => ids.union(arrivals));
+    });
   case TIMELINE_LOAD_PENDING:
     return state.update(action.timeline, initialTimeline, map => {
       const pending = map.get('pendingItems');
@@ -270,7 +280,7 @@ export default function timelines(state = initialState, action) {
       action.timeline,
       initialTimeline,
       map => {
-        const cleared = map.set('isPartial', true).set('items', ImmutableList()).set('pendingItems', ImmutableList()).set('unread', 0);
+        const cleared = map.set('isPartial', true).set('items', ImmutableList()).set('pendingItems', ImmutableList()).set('unread', 0).delete('blueskyUnreadIds');
         return map.has('mixedLiveIds') ? cleared.update('mixedLiveIds', ids => ids.filter(privateBlueskyPostId)) : cleared;
       },
     );

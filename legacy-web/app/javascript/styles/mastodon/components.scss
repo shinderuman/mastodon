@@ -4651,9 +4651,8 @@ a.account__display-name {
 
 .deck-column-switch {
   position: absolute;
-  inset-block-start: 50%;
+  inset-block-start: 12px;
   inset-inline-end: 12px;
-  transform: translateY(-50%);
   z-index: 2;
   display: flex;
   flex-direction: column;

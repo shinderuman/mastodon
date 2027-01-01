@@ -83,6 +83,13 @@ it('opens the current review tab and exact account from a post DID', async () =>
   expect(screen.getByRole('button', { name:/Excluded/ }).getAttribute('aria-pressed')).toBe('true');
 });
 
+it('opens the exact Follow Bot candidate passed from a split timeline', async () => {
+  const store = configureStore({ reducer: () => ({}) });
+  render(<Provider store={store}><PrivateBlueskyCandidates params={{ columnUuid:'test-column' }} initialProvider='follow' initialFollowCandidate={{ id:'21', state:'followed' }} /></Provider>);
+  await screen.findByText('New Artist');
+  expect(requests.get).toHaveBeenCalledWith(`${configPath}/candidates`, expect.objectContaining({ params:expect.objectContaining({ state:'followed', candidate_id:'21', resume_id:'21' }) }));
+});
+
 it('adds the account from column settings without navigating to review', async () => {
   const store = configureStore({ reducer: () => fromJS({ settings:{ privateBlueskyEnabled:true }, status_lists:{ privateBluesky:{ sources:[] } } }), middleware:getDefaultMiddleware => getDefaultMiddleware({ immutableCheck:false, serializableCheck:false }) });
   render(<Provider store={store}><PrivateBlueskySettings /></Provider>);

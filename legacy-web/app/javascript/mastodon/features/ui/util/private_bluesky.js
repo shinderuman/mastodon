@@ -38,6 +38,18 @@ export function matchesPrivateBlueskyColumnTags(postTags, primaryTag, filters) {
     (filters?.none ?? []).every(tag => !tags.has(normalizedTag(tag)));
 }
 
+export function isPrivateBlueskyPostVisible(status, selected, tag, filters) {
+  return !!status && selected.includes(status.get('private_bluesky_did')) && matchesPrivateBlueskyColumnTags(status.get('private_bluesky_tags', ImmutableList(['AIイラスト'])), tag, filters);
+}
+
+export function hasUnreadPrivateBluesky(state, timelineId, tag, filters) {
+  const unread = state.getIn(['timelines', timelineId, 'blueskyUnreadIds']);
+  if (!unread?.size) return false;
+  const selected = selectedPrivateBlueskySources(state);
+  const visible = state.getIn(['status_lists', 'privateBluesky', 'items']);
+  return unread.some(id => visible?.has(id) && isPrivateBlueskyPostVisible(state.getIn(['statuses', id]), selected, tag, filters));
+}
+
 export function mergePrivateBlueskyTimeline(nativeIds, externalIds, statuses, liveIds = ImmutableList()) {
   // Mastodon orders its server timeline by Snowflake ID, whose high bits are the
   // timestamp assigned when delivering the status (or its original timestamp for backfills).

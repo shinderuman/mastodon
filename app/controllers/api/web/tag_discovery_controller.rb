@@ -5,7 +5,7 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
 
   before_action :require_user!
   before_action :require_discovery_owner!
-  before_action :set_config, except: :configurations
+  before_action :set_config, except: [:configurations, :locate_followed]
   before_action :private_response!
 
   rescue_from TagDiscoveryRateLimit::CoolingDown do |error|
@@ -20,6 +20,41 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
   def configurations
     configs = TagDiscoveryConfig.where(owner: current_account).includes(:follow_account).order(:id)
     render json: { items: configs.map { |config| { column_uuid: config.column_uuid, tag: config.column&.dig('params', 'id') || config.custom_tags.first, follow_account: config.follow_account.username } } }
+  end
+
+  def locate_followed
+    target = Account.find_by(id: params[:account_id])
+    return render json: { candidate: nil } unless target
+
+    relationships = Follow.where(target_account: target)
+    configs = TagDiscoveryConfig.where(owner: current_account, follow_account_id: relationships.select(:account_id)).includes(:follow_account).order(:id)
+    config = configs.find { |item| item.column_uuid == params[:column_uuid] && item.reviewable? } || configs.find(&:reviewable?)
+    return render json: { candidate: nil } unless config
+
+    relationship = relationships.find_by(account: config.follow_account)
+    return render json: { candidate: nil } unless relationship
+
+    scope = config.accounts_for_following
+    record = scope.find_by(target_account: target) || scope.create_or_find_by!(acct: target.acct.downcase) do |candidate|
+      candidate.tag_discovery_config = config
+      candidate.target_account = target
+      candidate.state = 'followed'
+      candidate.followed_at = relationship.created_at
+    end
+    record.with_lock do
+      record.update!(target_account: target, state: 'followed', followed_at: record.followed_at || relationship.created_at)
+    end
+
+    state = if record.excluded?
+              'excluded'
+            elsif record.reviewed_at.present?
+              'followed'
+            elsif record.deferred_at.present?
+              'deferred'
+            else
+              'pending'
+            end
+    render json: { column_uuid: config.column_uuid, candidate: { id: record.id.to_s, state: state } }
   end
 
   def update

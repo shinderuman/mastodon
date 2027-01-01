@@ -31,6 +31,8 @@ RSpec.describe 'Tag discovery settings' do
     expect(response).to have_http_status(404)
     get '/api/web/tag_discovery'
     expect(response).to have_http_status(404)
+    post '/api/web/tag_discovery/locate_followed', params: { account_id: owner.account_id }
+    expect(response).to have_http_status(404)
   end
 
   context 'with the administrator permission' do
@@ -43,6 +45,26 @@ RSpec.describe 'Tag discovery settings' do
       expect(response.parsed_body[:saved]).to be false
       expect(response.parsed_body[:sources].pluck(:host)).to eq(TagDiscoveryConfig::DEFAULT_HOSTS)
       expect(TagDiscoveryConfig.count).to eq(0)
+    end
+
+    it 'finds only accounts actually followed by the configured Follow Bot, including previously unregistered accounts' do
+      config = TagDiscoveryConfig.create!(owner: owner.account, follow_account: following_user.account, column_uuid: column_uuid)
+      target = Fabricate(:account, domain: 'example.com')
+      following_user.account.follow!(target)
+
+      post '/api/web/tag_discovery/locate_followed', params: { account_id: target.id, column_uuid: column_uuid }
+      expect(response).to have_http_status(200)
+      candidate = config.accounts_for_following.find_by!(target_account: target)
+      expect(candidate).to have_attributes(state: 'followed', reviewed_at: nil)
+      expect(response.parsed_body).to include(column_uuid: column_uuid, candidate: { id: candidate.id.to_s, state: 'pending' })
+
+      candidate.update!(reviewed_at: Time.current)
+      post '/api/web/tag_discovery/locate_followed', params: { account_id: target.id }
+      expect(response.parsed_body[:candidate]).to include(id: candidate.id.to_s, state: 'followed')
+
+      following_user.account.unfollow!(target)
+      post '/api/web/tag_discovery/locate_followed', params: { account_id: target.id, column_uuid: column_uuid }
+      expect(response.parsed_body[:candidate]).to be_nil
     end
 
     it 'lists only saved configurations owned by the current account' do

@@ -612,6 +612,7 @@ class Status extends ImmutablePureComponent {
           account={account}
           avatarSize={avatarSize}
           onHeaderClick={this.handleHeaderClick}
+          allowFollowReview={!isQuotedPost}
         />
       );
 

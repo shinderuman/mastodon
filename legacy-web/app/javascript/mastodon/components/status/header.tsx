@@ -1,3 +1,4 @@
+import { useCallback, useContext } from 'react';
 import type { FC, HTMLAttributes, MouseEventHandler, ReactNode } from 'react';
 
 import { defineMessage, useIntl } from 'react-intl';
@@ -5,6 +6,11 @@ import { defineMessage, useIntl } from 'react-intl';
 import classNames from 'classnames';
 import { Link } from 'react-router-dom';
 
+import api from 'mastodon/api';
+import { useAppHistory } from 'mastodon/components/router';
+import { DeckReviewContext, useDeckColumn } from 'mastodon/features/ui/util/deck_context';
+import type { DeckReviewTab } from 'mastodon/features/ui/util/deck_context';
+import { tagDiscovery } from 'mastodon/initial_state';
 import { isStatusVisibility } from '@/mastodon/api_types/statuses';
 import type { Account } from '@/mastodon/models/account';
 import type { Status } from '@/mastodon/models/status';
@@ -27,6 +33,7 @@ export interface StatusHeaderProps {
   onHeaderClick?: MouseEventHandler<HTMLDivElement>;
   className?: string;
   featured?: boolean;
+  allowFollowReview?: boolean;
 }
 
 export type StatusHeaderRenderFn = (args: StatusHeaderProps) => ReactNode;
@@ -40,6 +47,7 @@ export const StatusHeader: FC<StatusHeaderProps> = ({
   contentBeforeDate,
   contentAfterDate,
   onHeaderClick,
+  allowFollowReview,
 }) => {
   const statusAccount = status.get('account') as Account | undefined;
   const editedAt = status.get('edited_at') as string;
@@ -57,6 +65,7 @@ export const StatusHeader: FC<StatusHeaderProps> = ({
         statusAccount={statusAccount}
         friendAccount={account}
         avatarSize={avatarSize}
+        allowFollowReview={allowFollowReview}
       />
 
       {contentBeforeDate}
@@ -117,12 +126,60 @@ export const StatusDisplayName: FC<{
   statusAccount?: Account;
   friendAccount?: Account;
   avatarSize: number;
-}> = ({ statusAccount, friendAccount, avatarSize }) => {
+  allowFollowReview?: boolean;
+}> = ({ statusAccount, friendAccount, avatarSize, allowFollowReview }) => {
+  const deck = useDeckColumn();
+  const openReview = useContext(DeckReviewContext);
+  const history = useAppHistory();
+  const handleProfileClick = useCallback<MouseEventHandler<HTMLAnchorElement>>(
+    (event) => {
+      if (
+        !tagDiscovery ||
+        !allowFollowReview ||
+        !deck?.count ||
+        !openReview ||
+        !statusAccount ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey
+      ) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const profile = `/@${statusAccount.acct}`;
+      const locate = async () => {
+        try {
+          const { data } = await api().post<{
+            column_uuid?: string;
+            candidate: { id: string; state: DeckReviewTab } | null;
+          }>('/api/web/tag_discovery/locate_followed', {
+            account_id: statusAccount.id,
+            column_uuid: deck.uuid,
+          });
+          if (data.candidate && data.column_uuid) {
+            openReview({
+              provider: 'follow',
+              columnUuid: data.column_uuid,
+              followCandidate: data.candidate,
+            });
+            return;
+          }
+        } catch {
+          // Profile navigation remains available if the review lookup fails.
+        }
+        history.push(profile);
+      };
+      void locate();
+    },
+    [allowFollowReview, deck, history, openReview, statusAccount],
+  );
   const AccountComponent = friendAccount ? AvatarOverlay : Avatar;
   return (
     <LinkedDisplayName
       displayProps={{ account: statusAccount }}
       className='status__display-name'
+      onClick={handleProfileClick}
     >
       <div className='status__avatar'>
         <AccountComponent
