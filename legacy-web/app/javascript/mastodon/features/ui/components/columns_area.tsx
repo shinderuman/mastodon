@@ -202,6 +202,9 @@ export const ColumnsArea = forwardRef<
     return {
       columnUuid: tagReview?.[1] ?? new URLSearchParams(search).get('column_uuid') ?? undefined,
       provider: tagReview ? 'follow' : 'bluesky',
+      candidateDid: tagReview
+        ? undefined
+        : new URLSearchParams(search).get('did') ?? undefined,
       initialTab:
         state === 'followed' || state === 'excluded' || state === 'deferred'
           ? state
@@ -470,6 +473,7 @@ export const ColumnsArea = forwardRef<
                             params: { columnUuid?: string };
                             initialTab?: DeckReviewSelection['initialTab'];
                             initialProvider?: DeckReviewSelection['provider'];
+                            initialCandidateDid?: string;
                             onClose: () => void;
                           }>,
                         ) => (
@@ -478,6 +482,7 @@ export const ColumnsArea = forwardRef<
                             params={{ columnUuid: review.columnUuid }}
                             initialTab={review.initialTab}
                             initialProvider={review.provider}
+                            initialCandidateDid={review.candidateDid}
                             onClose={closeReview}
                           />
                         )}

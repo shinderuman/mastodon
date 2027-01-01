@@ -65,6 +65,7 @@ export interface DeckReviewSelection {
   columnUuid?: string;
   provider?: DeckReviewProvider;
   initialTab?: DeckReviewTab;
+  candidateDid?: string;
 }
 
 export const DeckReviewContext = createContext<

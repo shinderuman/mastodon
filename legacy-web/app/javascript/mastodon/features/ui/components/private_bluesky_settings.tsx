@@ -2,9 +2,15 @@ import { useCallback, useContext, useEffect, useId, useState } from 'react';
 
 import { FormattedMessage } from 'react-intl';
 
+import { showAlertForError } from 'mastodon/actions/alerts';
+import {
+  fetchPrivateBlueskyPosts,
+  PRIVATE_BLUESKY_SOURCES_UPDATE,
+} from 'mastodon/actions/private_bluesky';
 import { changeSetting } from 'mastodon/actions/settings';
 import api from 'mastodon/api';
 import { useAppHistory } from 'mastodon/components/router';
+import type { privateBlueskySources } from 'mastodon/initial_state';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { DeckReviewContext } from '../util/deck_context';
@@ -25,6 +31,9 @@ export const PrivateBlueskySettings: React.FC<{ columnUuid?: string }> = ({
   const discoveryEnabled = useAppSelector(selectPrivateBlueskyDiscoveryEnabled);
   const discoveryTag = useAppSelector(selectPrivateBlueskyDiscoveryTag);
   const sources = useAppSelector(selectPrivateBlueskySources);
+  const [handle, setHandle] = useState('');
+  const [adding, setAdding] = useState(false);
+  const handleInputId = useId();
   const [tagDraft, setTagDraft] = useState(discoveryTag);
   const [pending, setPending] = useState<number>();
   const tagInputId = useId();
@@ -103,6 +112,45 @@ export const PrivateBlueskySettings: React.FC<{ columnUuid?: string }> = ({
         `/bluesky/candidates${columnUuid ? `?column_uuid=${encodeURIComponent(columnUuid)}` : ''}`,
       );
   }, [columnUuid, history, openDeckReview]);
+
+  const addAccount = useCallback(async () => {
+    if (adding || !handle.trim()) return;
+    setAdding(true);
+    try {
+      const { data } = await api().post<typeof privateBlueskySources>(
+        '/api/web/private_bluesky/sources',
+        { handle: handle.trim() },
+      );
+      dispatch({ type: PRIVATE_BLUESKY_SOURCES_UPDATE, sources: data });
+      setHandle('');
+      void dispatch(fetchPrivateBlueskyPosts());
+    } catch (error) {
+      dispatch(showAlertForError(error));
+    } finally {
+      setAdding(false);
+    }
+  }, [adding, dispatch, handle]);
+
+  const handleAccountChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      setHandle(event.target.value);
+    },
+    [],
+  );
+
+  const handleAccountKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        void addAccount();
+      }
+    },
+    [addAccount],
+  );
+
+  const handleAddAccount = useCallback(() => {
+    void addAccount();
+  }, [addAccount]);
 
   const handleEnable = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -193,6 +241,36 @@ export const PrivateBlueskySettings: React.FC<{ columnUuid?: string }> = ({
           <span>{pending.toLocaleString()}</span>
         )}
       </button>
+      {enabled && (
+        <>
+          <label htmlFor={handleInputId}>
+            <FormattedMessage
+              id='deck.private_bluesky.handle'
+              defaultMessage='Bluesky handle'
+            />
+          </label>
+          <input
+            id={handleInputId}
+            type='text'
+            placeholder='example.bsky.social / https://bsky.app/profile/…'
+            value={handle}
+            disabled={adding}
+            onChange={handleAccountChange}
+            onKeyDown={handleAccountKeyDown}
+          />
+          <button
+            type='button'
+            className='text-btn'
+            disabled={adding || !handle.trim()}
+            onClick={handleAddAccount}
+          >
+            <FormattedMessage
+              id='deck.private_bluesky.add'
+              defaultMessage='Add account'
+            />
+          </button>
+        </>
+      )}
     </>
   );
 };

@@ -388,6 +388,7 @@ namespace :api, format: false do
     post 'private_bluesky/sources', to: 'private_bluesky#add_source'
     delete 'private_bluesky/sources/:id', to: 'private_bluesky#remove_source'
     get 'private_bluesky/candidates', to: 'private_bluesky#candidates'
+    get 'private_bluesky/candidates/locate', to: 'private_bluesky#locate_candidate'
     get 'private_bluesky/candidates/:id/samples', to: 'private_bluesky#sample_progress'
     post 'private_bluesky/candidates/:id/samples', to: 'private_bluesky#sample_candidate'
     post 'private_bluesky/candidates/:id/:decision', to: 'private_bluesky#review_candidate', constraints: { decision: /approve|exclude|defer|restore/ }

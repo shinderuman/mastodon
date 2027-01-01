@@ -33,11 +33,7 @@ import type {
 } from '../ui/util/deck_context';
 import { getOurtImages } from '../ui/util/ourt_ai';
 
-import {
-  BlueskyManualAdd,
-  FollowBotRecords,
-  HiddenBlueskyPosts,
-} from './feed_management_records';
+import { FollowBotRecords, HiddenBlueskyPosts } from './feed_management_records';
 
 type State = DeckReviewTab;
 type Decision = 'approve' | 'exclude' | 'defer';
@@ -340,10 +336,17 @@ function useOurtReviewPosts(
   return { posts: resolvedPosts, loaded };
 }
 
+interface CandidateLocation {
+  id: string;
+  state: State;
+  offset: number;
+}
+
 const CandidateReview: React.FC<{
   columnUuid?: string;
   initialTab?: State;
-}> = ({ columnUuid, initialTab }) => {
+  initialCandidate?: CandidateLocation;
+}> = ({ columnUuid, initialTab, initialCandidate }) => {
   const intl = useIntl();
   const dispatch = useAppDispatch();
   const body = useRef<HTMLDivElement>(null);
@@ -356,6 +359,7 @@ const CandidateReview: React.FC<{
   const [tab, setTab] = useState<State>(() => {
     const requested = new URLSearchParams(search).get('state');
     return (
+      initialCandidate?.state ??
       initialTab ??
       (requested === 'followed' ||
       requested === 'excluded' ||
@@ -367,8 +371,8 @@ const CandidateReview: React.FC<{
   const [view, setView] = useState<View>('detail');
   const [tier, setTier] = useState<Tier>();
   const [order, setOrder] = useState<Order>('activity');
-  const [offset, setOffset] = useState(0);
-  const [selectedId, setSelectedId] = useState<string>();
+  const [offset, setOffset] = useState(initialCandidate?.offset ?? 0);
+  const [selectedId, setSelectedId] = useState(initialCandidate?.id);
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<CandidatePage>();
   const [loading, setLoading] = useState(true);
@@ -845,15 +849,6 @@ const CandidateReview: React.FC<{
     setData(undefined);
   }, [pageSize]);
 
-  const handleAdded = useCallback((candidateId: string) => {
-    setTab('followed');
-    setTier(undefined);
-    setView('detail');
-    setSelectedId(candidateId);
-    setOffset(0);
-    setData(undefined);
-    setRevision((value) => value + 1);
-  }, []);
   const previewImage = preview?.post.images[preview.index];
   const relationshipLabel = (item: Candidate) => {
     if (item.relationship === 'following')
@@ -896,13 +891,6 @@ const CandidateReview: React.FC<{
                 </button>
               ))}
             </div>
-            {!tagReview && (
-              <BlueskyManualAdd
-                onAdded={handleAdded}
-                disabled={busy}
-                onBusyChange={setBusy}
-              />
-            )}
             <div className='private-bluesky-review__toolbar private-bluesky-review__toolbar--review'>
               {data?.collecting && !candidate && (
                 <span>
@@ -1549,6 +1537,60 @@ const CandidateReview: React.FC<{
   );
 };
 
+const LocatedBlueskyReview: React.FC<{ did: string }> = ({ did }) => {
+  const dispatch = useAppDispatch();
+  const [location, setLocation] = useState<CandidateLocation>();
+  const [error, setError] = useState(false);
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const locate = async () => {
+      try {
+        const { data } = await api().get<CandidateLocation>(
+          '/api/web/private_bluesky/candidates/locate',
+          { params: { did }, signal: controller.signal },
+        );
+        if (!controller.signal.aborted) setLocation(data);
+      } catch (requestError) {
+        if (controller.signal.aborted) return;
+        setError(true);
+        dispatch(showAlertForError(requestError));
+      }
+    };
+    void locate();
+    return () => {
+      controller.abort();
+    };
+  }, [did, dispatch, revision]);
+
+  const retry = useCallback(() => {
+    setError(false);
+    setRevision((value) => value + 1);
+  }, []);
+
+  if (location) return <CandidateReview initialCandidate={location} />;
+
+  return (
+    <div className='empty-column-indicator'>
+      {error ? (
+        <button
+          type='button'
+          className='button button-secondary'
+          onClick={retry}
+        >
+          <FormattedMessage id='deck.discovery.retry' defaultMessage='Retry' />
+        </button>
+      ) : (
+        <FormattedMessage
+          id='loading_indicator.label'
+          defaultMessage='Loading…'
+        />
+      )}
+    </div>
+  );
+};
+
 type ManagementSection = 'review' | 'history' | 'exclusions' | 'hidden';
 
 interface DiscoveryConfiguration {
@@ -1562,8 +1604,16 @@ const PrivateBlueskyCandidates: React.FC<{
   params?: { columnUuid?: string };
   initialTab?: State;
   initialProvider?: DeckReviewProvider;
+  initialCandidateDid?: string;
   onClose?: () => void;
-}> = ({ multiColumn, params, initialTab, initialProvider, onClose }) => {
+}> = ({
+  multiColumn,
+  params,
+  initialTab,
+  initialProvider,
+  initialCandidateDid,
+  onClose,
+}) => {
   const intl = useIntl();
   const dispatch = useAppDispatch();
   const column = useRef<ColumnRef>(null);
@@ -1575,6 +1625,10 @@ const PrivateBlueskyCandidates: React.FC<{
   const [provider, setProvider] = useState<DeckReviewProvider>(
     initialProvider ?? (params?.columnUuid ? 'follow' : 'bluesky'),
   );
+  const requestedDid =
+    initialCandidateDid ??
+    (!multiColumn ? new URLSearchParams(search).get('did') ?? undefined : undefined);
+  const [candidateDid, setCandidateDid] = useState(requestedDid);
   const [section, setSection] = useState<ManagementSection>('review');
   const [reviewTab, setReviewTab] = useState<State | undefined>(initialTab);
   const [configurations, setConfigurations] = useState<
@@ -1637,9 +1691,18 @@ const PrivateBlueskyCandidates: React.FC<{
     };
   }, [configRevision, dispatch]);
 
+  useEffect(() => {
+    setCandidateDid(requestedDid);
+    if (requestedDid) {
+      setProvider('bluesky');
+      setSection('review');
+    }
+  }, [requestedDid]);
+
   const changeProvider = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
       setProvider(event.currentTarget.value as DeckReviewProvider);
+      setCandidateDid(undefined);
       setSection('review');
       setReviewTab('pending');
     },
@@ -1647,6 +1710,7 @@ const PrivateBlueskyCandidates: React.FC<{
   );
   const changeSection = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
+      setCandidateDid(undefined);
       setSection(event.currentTarget.value as ManagementSection);
     },
     [],
@@ -1814,6 +1878,8 @@ const PrivateBlueskyCandidates: React.FC<{
                 defaultMessage='Save a Follow Bot configuration in a hashtag column first.'
               />
             </div>
+          ) : section === 'review' && !follow && candidateDid ? (
+            <LocatedBlueskyReview key={candidateDid} did={candidateDid} />
           ) : section === 'review' ? (
             <CandidateReview
               key={follow ? columnUuid : 'bluesky'}

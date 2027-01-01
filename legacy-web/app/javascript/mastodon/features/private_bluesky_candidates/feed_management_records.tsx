@@ -8,13 +8,8 @@ import {
 } from 'react-intl';
 
 import { showAlertForError } from 'mastodon/actions/alerts';
-import {
-  fetchPrivateBlueskyPosts,
-  PRIVATE_BLUESKY_SOURCES_UPDATE,
-  setPrivateBlueskyPostHidden,
-} from 'mastodon/actions/private_bluesky';
+import { setPrivateBlueskyPostHidden } from 'mastodon/actions/private_bluesky';
 import api from 'mastodon/api';
-import type { privateBlueskySources } from 'mastodon/initial_state';
 import { useAppDispatch } from 'mastodon/store';
 
 interface RecordPage<T> {
@@ -506,95 +501,5 @@ export const HiddenBlueskyPosts: React.FC = () => {
         onReload={reload}
       />
     </div>
-  );
-};
-
-export const BlueskyManualAdd: React.FC<{
-  onAdded: (candidateId: string) => void;
-  disabled: boolean;
-  onBusyChange: (busy: boolean) => void;
-}> = ({ onAdded, disabled, onBusyChange }) => {
-  const intl = useIntl();
-  const dispatch = useAppDispatch();
-  const [handle, setHandle] = useState('');
-  const [busy, setBusy] = useState(false);
-  const handleInput = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      setHandle(event.target.value);
-    },
-    [],
-  );
-  const addAccount = useCallback(async () => {
-    if (busy || disabled || !handle.trim()) return;
-    setBusy(true);
-    onBusyChange(true);
-    try {
-      const { data } = await api().post<{
-        sources: typeof privateBlueskySources;
-        candidate_id: string;
-      }>('/api/web/private_bluesky/sources', {
-        handle: handle.trim(),
-        include_candidate: true,
-      });
-      dispatch({
-        type: PRIVATE_BLUESKY_SOURCES_UPDATE,
-        sources: data.sources,
-      });
-      void dispatch(fetchPrivateBlueskyPosts());
-      setHandle('');
-      onAdded(data.candidate_id);
-    } catch (error) {
-      dispatch(showAlertForError(error));
-    } finally {
-      setBusy(false);
-      onBusyChange(false);
-    }
-  }, [busy, disabled, dispatch, handle, onAdded, onBusyChange]);
-  const handleSubmit = useCallback(
-    (event: React.FormEvent<HTMLFormElement>) => {
-      event.preventDefault();
-      void addAccount();
-    },
-    [addAccount],
-  );
-  return (
-    <form
-      className='feed-management__form feed-management__manual-add'
-      onSubmit={handleSubmit}
-    >
-      <strong>
-        <FormattedMessage
-          id='deck.management.manual_add'
-          defaultMessage='Manually add account'
-        />
-      </strong>
-      <input
-        type='text'
-        value={handle}
-        onChange={handleInput}
-        disabled={busy || disabled}
-        placeholder='https://bsky.app/profile/… / example.bsky.social'
-        aria-label={intl.formatMessage({
-          id: 'deck.private_bluesky.handle',
-          defaultMessage: 'Bluesky handle',
-        })}
-      />
-      <button
-        type='submit'
-        className='button'
-        disabled={busy || disabled || !handle.trim()}
-      >
-        <FormattedMessage
-          id='deck.private_bluesky.add'
-          defaultMessage='Add account'
-        />
-      </button>
-      <small className='feed-management__form-hint'>
-        <FormattedMessage
-          id='deck.management.manual_add_hint'
-          defaultMessage='Added accounts appear in the Following tab.'
-        />
-      </small>
-    </form>
   );
 };

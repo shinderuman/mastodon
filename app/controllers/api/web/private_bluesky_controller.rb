@@ -33,21 +33,13 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
 
     scope = PrivateBlueskyCandidate.where(account: current_account)
     @content_conditions = PrivateBlueskyFeed.content_conditions(current_account)
-    pending = scope.where(state: 'pending')
-    views = { 'pending' => pending.where(deferred_at: nil).ready_for_review(@content_conditions), 'deferred' => pending.where.not(deferred_at: nil), 'followed' => scope.where(state: 'followed'), 'excluded' => scope.where(state: 'excluded') }
+    views = candidate_views(scope)
     counts = views.transform_values(&:count)
     tier_counts = %w(deferred excluded).index_with { |key| FollowReviewTier.counts(views.fetch(key), key) }
     selected_scope = views.fetch(state)
     selected_scope = FollowReviewTier.filter(selected_scope, FollowReviewTier.parse(params[:tier]), state) if params[:tier].present? && %w(deferred excluded).include?(state)
     total = selected_scope.count
-    recent_counts = PrivateBlueskyCandidatePost.matching_tags(@content_conditions).where(published_at: 7.days.ago..).group(:private_bluesky_candidate_id)
-                                              .select('private_bluesky_candidate_id, COUNT(*) AS image_count')
-    page_scope = selected_scope
-                      .joins("LEFT JOIN (#{recent_counts.to_sql}) AS recent_images ON recent_images.private_bluesky_candidate_id = private_bluesky_candidates.id")
-                      .select('private_bluesky_candidates.*, COALESCE(recent_images.image_count, 0) AS image_count')
-    page_scope = page_scope.order(:deferred_at) if state == 'deferred'
-    page_scope = page_scope.order(Arel.sql('image_count DESC')) unless params[:order] == 'recent'
-    page_scope = page_scope.order(Arel.sql('last_post_at DESC NULLS LAST'), :id)
+    page_scope = ordered_candidates(selected_scope, state, params[:order])
     include_posts = params.key?(:include_posts) ? truthy_param?(:include_posts) : %w(pending deferred).include?(state)
     offset = [params[:offset].to_i, 0].max
     limit = limit_param(20, 50)
@@ -58,6 +50,18 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
     render json: { counts: counts, tier_counts: tier_counts, total: total,
                    items: items, next_offset: offset + items.size < total ? offset + items.size : nil,
                    collecting: discovery_enabled && (!discovery&.backfill_complete? || !discovery.discovery_tag.casecmp?(PrivateBlueskyFeed.discovery_tag(current_account))), background_sampling: discovery_enabled }
+  end
+
+  def locate_candidate
+    scope = PrivateBlueskyCandidate.where(account: current_account)
+    candidate = scope.find_by!(did: params[:did])
+    state = candidate.state == 'pending' && candidate.deferred_at.present? ? 'deferred' : candidate.state
+    @content_conditions = PrivateBlueskyFeed.content_conditions(current_account)
+    view = candidate_views(scope).fetch(state)
+    offset = ordered_candidates(view, state, 'activity').pluck(:id).index(candidate.id)
+    raise ActiveRecord::RecordNotFound if offset.nil?
+
+    render json: { id: candidate.id.to_s, state: state, offset: offset }
   end
 
   def sample_candidate
@@ -190,6 +194,23 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
 
   def private_response!
     response.headers['Cache-Control'] = 'private, no-store'
+  end
+
+  def candidate_views(scope)
+    pending = scope.where(state: 'pending')
+    { 'pending' => pending.where(deferred_at: nil).ready_for_review(@content_conditions),
+      'deferred' => pending.where.not(deferred_at: nil),
+      'followed' => scope.where(state: 'followed'), 'excluded' => scope.where(state: 'excluded') }
+  end
+
+  def ordered_candidates(scope, state, order)
+    recent_counts = PrivateBlueskyCandidatePost.matching_tags(@content_conditions).where(published_at: 7.days.ago..).group(:private_bluesky_candidate_id)
+                                              .select('private_bluesky_candidate_id, COUNT(*) AS image_count')
+    ordered = scope.joins("LEFT JOIN (#{recent_counts.to_sql}) AS recent_images ON recent_images.private_bluesky_candidate_id = private_bluesky_candidates.id")
+                   .select('private_bluesky_candidates.*, COALESCE(recent_images.image_count, 0) AS image_count')
+    ordered = ordered.order(:deferred_at) if state == 'deferred'
+    ordered = ordered.order(Arel.sql('COALESCE(recent_images.image_count, 0) DESC')) unless order == 'recent'
+    ordered.order(Arel.sql('last_post_at DESC NULLS LAST'), :id)
   end
 
   def candidate_json(candidate, include_posts)

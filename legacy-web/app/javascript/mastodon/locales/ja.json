@@ -497,8 +497,6 @@
   "deck.management.registered_accounts": "登録アカウント",
   "deck.management.configuration": "Follow Botの設定",
   "deck.management.no_configuration": "ハッシュタグカラムでFollow Botの設定を保存してください。",
-  "deck.management.manual_add": "アカウント手動追加",
-  "deck.management.manual_add_hint": "追加したアカウントはフォロー済みに表示されます。",
   "deck.management.add_exclusion": "除外に追加",
   "deck.management.account": "アカウント",
   "deck.management.followed_at": "フォロー日時",

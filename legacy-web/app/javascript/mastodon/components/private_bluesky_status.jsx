@@ -1,5 +1,6 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useContext } from 'react';
 import { useIntl } from 'react-intl';
+import { Link } from 'react-router-dom';
 
 import PersonRemoveIcon from '@/material-icons/400-24px/person_remove.svg?react';
 import RepeatIcon from '@/material-icons/400-24px/repeat.svg?react';
@@ -15,6 +16,7 @@ import { Hotkeys } from 'mastodon/components/hotkeys';
 import { IconButton } from 'mastodon/components/icon_button';
 import { StatusMediaGallery } from 'mastodon/components/media_gallery';
 import { RelativeTimestamp } from 'mastodon/components/relative_timestamp';
+import { DeckReviewContext } from 'mastodon/features/ui/util/deck_context';
 import { selectPrivateBlueskySources } from 'mastodon/features/ui/util/private_bluesky';
 import { getHiddenMediaIds, getVisibleMedia } from 'mastodon/features/ui/util/hidden_media';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
@@ -26,6 +28,8 @@ export function PrivateBlueskyStatus({ id, deckPresentation = {} }) {
   const hiddenMediaIds = useAppSelector(state => getHiddenMediaIds(state, id));
   const dispatch = useAppDispatch();
   const intl = useIntl();
+  const openDeckReview = useContext(DeckReviewContext);
+  const did = status?.get('private_bluesky_did');
   const [saving, setSaving] = useState(false);
   const [revealed, setRevealed] = useState(false);
 
@@ -56,6 +60,13 @@ export function PrivateBlueskyStatus({ id, deckPresentation = {} }) {
     event.preventDefault();
     if (status) window.open(status.get('url'), '_blank', 'noopener');
   }, [status]);
+
+  const openAccountReview = useCallback(event => {
+    if (!openDeckReview || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openDeckReview({ provider: 'bluesky', candidateDid: did });
+  }, [did, openDeckReview]);
 
   const sharePost = useCallback(event => {
     event.preventDefault();
@@ -99,13 +110,13 @@ export function PrivateBlueskyStatus({ id, deckPresentation = {} }) {
       <div className='status__wrapper status__wrapper-private focusable' tabIndex={0} aria-label={account.display_name || account.acct} data-nosnippet>
         <div className='status status-private private-bluesky-status' data-id={id}>
           <div className='status__info'>
-            <a className='status__display-name' href={account.url} target='_blank' rel='noopener noreferrer'>
+            <Link className='status__display-name' to={`/bluesky/candidates?did=${encodeURIComponent(did)}`} onClick={openAccountReview}>
               <div className='status__avatar'><Avatar account={account} size={46} /></div>
               <span className='display-name'>
                 <bdi><strong className='display-name__html'>{account.display_name || account.acct}</strong></bdi>
                 <span className='display-name__account'>@{account.acct}</span>
               </span>
-            </a>
+            </Link>
             <a className='status__relative-time' href={status.get('url')} target='_blank' rel='noopener noreferrer' title='Bluesky'>
               <RelativeTimestamp timestamp={status.get('created_at')} />
             </a>

@@ -721,8 +721,6 @@
   "deck.management.registered_accounts": "Registered accounts",
   "deck.management.configuration": "Follow Bot configuration",
   "deck.management.no_configuration": "Save a Follow Bot configuration in a hashtag column first.",
-  "deck.management.manual_add": "Manually add account",
-  "deck.management.manual_add_hint": "Added accounts appear in the Following tab.",
   "deck.management.add_exclusion": "Add exclusion",
   "deck.management.account": "Account",
   "deck.management.followed_at": "Followed at",

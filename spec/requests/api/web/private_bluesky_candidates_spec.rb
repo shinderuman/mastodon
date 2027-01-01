@@ -19,6 +19,8 @@ RSpec.describe 'Private Bluesky candidates' do
     sign_in Fabricate(:user)
     get path
     expect(response).to have_http_status(404)
+    get "#{path}/locate", params: { did: did }
+    expect(response).to have_http_status(404)
     post "#{path}/#{candidate.id}/approve"
     expect(response).to have_http_status(404)
     expect(candidate.reload.state).to eq('pending')
@@ -44,6 +46,24 @@ RSpec.describe 'Private Bluesky candidates' do
       get path, params: { state: 'deferred' }
       expect(response.parsed_body[:items].first).to include(id: candidate.id.to_s, image_count: 2)
       expect(candidate.reload.state).to eq('pending')
+    end
+
+    it 'locates an account in its current review tab and activity order' do
+      candidate.approve!
+      another.approve!
+      another.private_bluesky_candidate_posts.create!(uri: "at://#{another.did}/app.bsky.feed.post/example", published_at: 1.hour.ago, images: review_images(5))
+
+      get "#{path}/locate", params: { did: did }
+      expect(response).to have_http_status(200)
+      expect(response.parsed_body).to include(id: candidate.id.to_s, state: 'followed', offset: 1)
+
+      candidate.defer!(3)
+      get "#{path}/locate", params: { did: did }
+      expect(response.parsed_body).to include(id: candidate.id.to_s, state: 'deferred', offset: 0)
+
+      candidate.exclude!(2)
+      get "#{path}/locate", params: { did: did }
+      expect(response.parsed_body).to include(id: candidate.id.to_s, state: 'excluded', offset: 0)
     end
 
     it 'includes sample images on request for every review tab and omits them for lists' do
