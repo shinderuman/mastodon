@@ -78,6 +78,65 @@ RSpec.describe TagDiscoveryScanService do
     expect(config.accounts_for_following.sole.tag_discovery_review_posts.sole.ourt_image_id).to eq('artwork-123')
   end
 
+  it 'retries a temporary connection failure once with the same cursor and ingests the recovered results' do
+    service = described_class.new
+    allow(service).to receive(:sleep).with(2)
+    allow(FeedApiErrorNotificationWorker).to receive(:report)
+    attempts = 0
+    allow(endpoint).to receive(:posts).with('aiイラスト', cursor: nil, only_media: false, limit: 40) do
+      attempts += 1
+      raise HTTP::ConnectionError, 'Connection refused' if attempts == 1
+
+      [post('1', 'local', '')]
+    end
+
+    service.call(config)
+
+    expect(endpoint).to have_received(:posts).with('aiイラスト', cursor: nil, only_media: false, limit: 40).twice
+    expect(source.reload.cursors['tags']).to eq('aiイラスト' => '1')
+    expect(source.last_error).to be_nil
+    expect(FeedApiErrorNotificationWorker).not_to have_received(:report)
+  end
+
+  it 'resumes a failed tag on the next patrol without losing completed tag cursors' do
+    service = described_class.new
+    allow(service).to receive(:sleep).with(2)
+    allow(FeedApiErrorNotificationWorker).to receive(:report)
+    Web::Setting.find_by!(user: owner.user).update!(data: { columns: [{ uuid: config.column_uuid, id: 'HASHTAG', params: { id: 'AIイラスト', tags: { any: [{ value: 'AI絵' }], all: [{ value: 'aiart' }] } } }] })
+    allow(endpoint).to receive(:posts).with('aiイラスト', cursor: nil, only_media: false, limit: 40).and_return([post('1', 'local', '')])
+    allow(endpoint).to receive(:posts).with('ai絵', cursor: nil, only_media: false, limit: 40).and_raise(HTTP::TimeoutError, 'Read timed out')
+
+    service.call(config)
+
+    expect(endpoint).to have_received(:posts).with('ai絵', cursor: nil, only_media: false, limit: 40).twice
+    expect(source.reload.cursors).to include('tags' => { 'aiイラスト' => '1' }, 'next_tag_index' => 1)
+    expect(source.last_error).to eq('HTTP::TimeoutError')
+    expect(FeedApiErrorNotificationWorker).to have_received(:report).with("Follow Bot 巡回エラー (#{source.host})", an_instance_of(HTTP::TimeoutError),
+                                                                         endpoint: "https://#{source.host}", target: '#ai絵').once
+
+    expect(endpoint).to receive(:posts).with('ai絵', cursor: nil, only_media: false, limit: 40).ordered.and_return([post('2', 'local', '', tags: %w(ai絵 aiart))])
+    expect(endpoint).to receive(:posts).with('aiイラスト', cursor: '1', only_media: false, limit: 40).ordered.and_return([])
+
+    described_class.new.call(config)
+
+    expect(source.reload.cursors['tags']).to eq('aiイラスト' => '1', 'ai絵' => '2')
+    expect(source.last_error).to be_nil
+  end
+
+  it 'does not retry a timed-out Misskey.io search before the next allowed interval' do
+    source.update!(kind: 'misskey', host: 'misskey.io')
+    misskey = instance_double(TagDiscoveryEndpoint, kind: 'misskey', host: source.host)
+    allow(TagDiscoveryEndpoint).to receive(:new).with(source.host, kind: 'misskey').and_return(misskey)
+    allow(misskey).to receive(:posts).with([%w(aiイラスト aiart)], cursor: nil, only_media: false, limit: 100).and_raise(HTTP::TimeoutError, 'Read timed out')
+    allow(FeedApiErrorNotificationWorker).to receive(:report)
+
+    described_class.new.call(config)
+
+    expect(misskey).to have_received(:posts).once
+    expect(source.reload.last_error).to eq('HTTP::TimeoutError')
+    expect(FeedApiErrorNotificationWorker).to have_received(:report).once
+  end
+
   def post(id, acct, content, tags: %w(aiイラスト aiart), media: 'image', visibility: 'public')
     { 'id' => id, 'account' => { 'acct' => acct }, 'content' => content, 'tags' => tags.map { |tag| { 'name' => tag } }, 'media_attachments' => media ? [{ 'type' => media }] : [], 'visibility' => visibility }
   end

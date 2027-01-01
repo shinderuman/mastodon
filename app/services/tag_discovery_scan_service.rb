@@ -29,6 +29,7 @@ class TagDiscoveryScanService < BaseService
 
   def scan_source(source)
     endpoint = TagDiscoveryEndpoint.new(source.host, kind: source.kind)
+    search_target = @conditions[:any].map { |tag| "##{tag}" }.join(', ')
     previous = source.cursors['signature'] == @signature ? source.cursors : {}
     cursors = previous.fetch('tags', {}).dup
 
@@ -42,15 +43,15 @@ class TagDiscoveryScanService < BaseService
     cursors = cursors.slice(*@conditions[:any])
     store_cursors(source, cursors, 'individual')
     tags = @conditions[:any]
-    if source.host == 'misskey.io'
-      # A rate-limited individual search must advance through all configured tags.
-      next_index = previous.fetch('next_tag_index', 0).to_i % tags.size
-      tags = [tags[next_index]]
-    end
-    tags.each do |tag|
-      posts = endpoint.posts(tag, cursor: cursors[tag], only_media: false, limit: TagDiscoveryEndpoint::POST_LIMIT)
-      ingest(source, endpoint, posts, cursors, tag, 'individual')
-      source.update!(cursors: source.cursors.merge('next_tag_index' => (next_index + 1) % @conditions[:any].size)) if source.host == 'misskey.io'
+    next_index = previous.fetch('next_tag_index', 0).to_i % tags.size
+    ordered_tags = tags.rotate(next_index)
+    # Misskey.io already uses a shared interval between individual searches.
+    ordered_tags = ordered_tags.take(1) if source.host == 'misskey.io'
+    ordered_tags.each do |tag|
+      search_target = "##{tag}"
+      posts = search_posts(endpoint, tag, cursor: cursors[tag], limit: TagDiscoveryEndpoint::POST_LIMIT)
+      next_index = (next_index + 1) % tags.size
+      ingest(source, endpoint, posts, cursors, tag, 'individual', next_tag_index: next_index)
     end
     source.update!(last_error: nil)
   rescue TagDiscoveryRateLimit::CoolingDown
@@ -58,13 +59,13 @@ class TagDiscoveryScanService < BaseService
   rescue Mastodon::ValidationError, Mastodon::UnexpectedResponseError, *Mastodon::HTTP_CONNECTION_ERRORS => e
     error = e.is_a?(Mastodon::UnexpectedResponseError) && e.response ? "HTTP #{e.response.code}" : e.class.name
     Rails.logger.warn("Tag discovery #{source.host}: #{error}")
-    FeedApiErrorNotificationWorker.report("Follow Bot 巡回エラー (#{source.host})", e, endpoint: "https://#{source.host}")
+    FeedApiErrorNotificationWorker.report("Follow Bot 巡回エラー (#{source.host})", e, endpoint: "https://#{source.host}", target: search_target)
     source.update!(last_error: error)
   end
 
   def scan_combined(source, endpoint, cursors)
     query = @conditions[:any].map { |tag| ([tag] + @conditions[:all]).uniq }
-    posts = endpoint.posts(query, cursor: cursors['combined'], only_media: false, limit: 100)
+    posts = search_posts(endpoint, query, cursor: cursors['combined'], limit: 100)
     # Some servers return a stale historical subset for OR searches even
     # though the individual tag endpoints contain recent posts.
     return false if cursors['combined'].blank? && (posts.empty? || stale_combined_result?(posts))
@@ -73,22 +74,39 @@ class TagDiscoveryScanService < BaseService
     true
   end
 
+  # Tag search is read-only, including Misskey's POST endpoint. Retry a
+  # temporary transport failure once without moving the pagination cursor.
+  # Misskey.io's dedicated search slot must wait for the next permitted run.
+  def search_posts(endpoint, tag, cursor:, limit:)
+    retried = false
+    begin
+      endpoint.posts(tag, cursor: cursor, only_media: false, limit: limit)
+    rescue HTTP::ConnectionError, HTTP::TimeoutError => e
+      raise if retried || endpoint.host == 'misskey.io'
+
+      retried = true
+      Rails.logger.warn("Tag discovery #{endpoint.host}: #{e.class}, retrying tag search")
+      sleep 2
+      retry
+    end
+  end
+
   def stale_combined_result?(posts)
     posts.all? { |post| post['createdAt'].present? && Time.iso8601(post['createdAt']) < 7.days.ago }
   rescue ArgumentError
     false
   end
 
-  def ingest(source, endpoint, posts, cursors, key, mode)
+  def ingest(source, endpoint, posts, cursors, key, mode, next_tag_index: nil)
     posts.each { |entry| discover(endpoint, entry) }
     # Mastodon IDs are decimal strings and Misskey IDs are lexically ordered.
     latest = endpoint.kind == 'mastodon' ? posts.pluck('id').max_by(&:to_i) : posts.pluck('id').max
     cursors[key] = latest if latest.present?
-    store_cursors(source, cursors, mode)
+    store_cursors(source, cursors, mode, next_tag_index: next_tag_index)
   end
 
-  def store_cursors(source, cursors, mode)
-    next_tag_index = source.cursors['next_tag_index'] if source.cursors['signature'] == @signature && mode == 'individual'
+  def store_cursors(source, cursors, mode, next_tag_index: nil)
+    next_tag_index ||= source.cursors['next_tag_index'] if source.cursors['signature'] == @signature && mode == 'individual'
     source.update!(cursors: { 'signature' => @signature, 'tags' => cursors, 'mode' => mode, 'next_tag_index' => next_tag_index }.compact)
   end
 
