@@ -42,12 +42,16 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
     page_scope = ordered_candidates(selected_scope, state, params[:order])
     include_posts = params.key?(:include_posts) ? truthy_param?(:include_posts) : %w(pending deferred).include?(state)
     offset = [params[:offset].to_i, 0].max
+    if params[:resume_id].present?
+      offset = page_scope.pluck(:id).map(&:to_s).index(params[:resume_id].to_s) || offset
+    end
+    offset = [offset, [total - 1, 0].max].min
     limit = limit_param(20, 50)
     page = params[:candidate_id].present? ? page_scope.where(id: params[:candidate_id]).limit(1) : page_scope.offset(offset).limit(limit)
     items = page.map { |candidate| candidate_json(candidate, include_posts) }
     discovery = PrivateBlueskyDiscoveryState.find_by(account: current_account)
     discovery_enabled = PrivateBlueskyFeed.discovery_enabled?(current_account)
-    render json: { counts: counts, tier_counts: tier_counts, total: total,
+    render json: { counts: counts, tier_counts: tier_counts, total: total, offset: offset,
                    items: items, next_offset: offset + items.size < total ? offset + items.size : nil,
                    collecting: discovery_enabled && (!discovery&.backfill_complete? || !discovery.discovery_tag.casecmp?(PrivateBlueskyFeed.discovery_tag(current_account))), background_sampling: discovery_enabled }
   end

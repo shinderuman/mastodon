@@ -618,6 +618,7 @@
   "deck.private_bluesky.approve": "Follow",
   "deck.private_bluesky.exclude": "Exclude",
   "deck.private_bluesky.defer": "Defer",
+  "deck.private_bluesky.review_position": "Review position",
   "deck.private_bluesky.restore": "Undo exclusion",
   "deck.private_bluesky.image_count": "Tagged image posts in the past 7 days: {count}",
   "deck.private_bluesky.image": "Open image",

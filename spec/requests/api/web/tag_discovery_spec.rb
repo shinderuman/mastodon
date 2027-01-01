@@ -117,6 +117,21 @@ RSpec.describe 'Tag discovery settings' do
       end
     end
 
+    it 'resumes a saved account in the selected tier even when its rank has changed' do
+      config = TagDiscoveryConfig.create!(owner: owner.account, follow_account: following_user.account, column_uuid: column_uuid)
+      first = config.accounts_for_following.create!(tag_discovery_config: config, acct: 'first@example.com', excluded: true, review_tier: 2)
+      second = config.accounts_for_following.create!(tag_discovery_config: config, acct: 'second@example.com', excluded: true, review_tier: 2)
+      second.tag_discovery_review_posts.create!(uri: 'https://example.com/posts/second', url: 'https://example.com/posts/second', published_at: 1.hour.ago, images: [{ url: 'https://example.com/second.png', preview: 'https://example.com/second.png' }], tags: %w(stabilityai))
+
+      get "#{path}/candidates", params: { state: 'excluded', tier: 2, resume_id: first.id, offset: 0, limit: 1 }
+      expect(response).to have_http_status(200)
+      expect(response.parsed_body).to include(offset: 1, total: 2, items: [a_hash_including(id: first.id.to_s)])
+
+      first.update!(review_tier: 3)
+      get "#{path}/candidates", params: { state: 'excluded', tier: 2, resume_id: first.id, offset: 1, limit: 1 }
+      expect(response.parsed_body).to include(offset: 0, total: 1, items: [a_hash_including(id: second.id.to_s)])
+    end
+
     it 'filters deferred and excluded candidates by individual tier' do
       config = TagDiscoveryConfig.create!(owner: owner.account, follow_account: following_user.account, column_uuid: column_uuid)
       candidate = config.accounts_for_following.create!(tag_discovery_config: config, acct: 'artist@example.com')

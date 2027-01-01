@@ -23,7 +23,7 @@ import { Column } from 'mastodon/components/column';
 import type { ColumnRef } from 'mastodon/components/column';
 import { ColumnHeader } from 'mastodon/components/column_header';
 import { RelativeTimestamp } from 'mastodon/components/relative_timestamp';
-import { privateBlueskyFeed, tagDiscovery } from 'mastodon/initial_state';
+import { me, privateBlueskyFeed, tagDiscovery } from 'mastodon/initial_state';
 import type { privateBlueskySources } from 'mastodon/initial_state';
 import { useAppDispatch } from 'mastodon/store';
 
@@ -117,6 +117,7 @@ interface CandidatePage {
   counts: Record<State, number>;
   tier_counts: Record<'deferred' | 'excluded', Record<Tier, number>>;
   total: number;
+  offset?: number;
   items: Candidate[];
   next_offset: number | null;
   collecting: boolean;
@@ -342,6 +343,125 @@ interface CandidateLocation {
   offset: number;
 }
 
+interface ReviewPosition {
+  offset: number;
+  candidateId?: string;
+}
+
+function readReviewValue(key: string): unknown {
+  try {
+    const value = localStorage.getItem(key);
+    return value === null ? undefined : (JSON.parse(value) as unknown);
+  } catch {
+    return undefined;
+  }
+}
+
+function writeReviewValue(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // The review still works when browser storage is unavailable.
+  }
+}
+
+function savedReviewTier(key: string, tab: State): Tier | undefined {
+  if (tab !== 'deferred' && tab !== 'excluded') return undefined;
+  const tier = readReviewValue(`${key}:tier:${tab}`);
+  return tiers.find((value) => value === tier);
+}
+
+function reviewPositionKey(
+  key: string,
+  tab: State,
+  tier: Tier | undefined,
+  order: Order,
+) {
+  return `${key}:position:${tab}:${tier ?? 'all'}:${order}`;
+}
+
+function savedReviewPosition(
+  key: string,
+  tab: State,
+  tier: Tier | undefined,
+  order: Order,
+): ReviewPosition {
+  const saved = readReviewValue(reviewPositionKey(key, tab, tier, order));
+  if (!saved || typeof saved !== 'object') return { offset: 0 };
+  const offset = 'offset' in saved ? saved.offset : undefined;
+  const candidateId = 'candidateId' in saved ? saved.candidateId : undefined;
+  return {
+    offset:
+      typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0
+        ? offset
+        : 0,
+    candidateId: typeof candidateId === 'string' ? candidateId : undefined,
+  };
+}
+
+const ReviewPositionInput: React.FC<{
+  position: number;
+  total: number;
+  disabled: boolean;
+  onJump: (position: number) => void;
+}> = ({ position, total, disabled, onJump }) => {
+  const intl = useIntl();
+  const [draft, setDraft] = useState(String(position));
+  const handleChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      setDraft(event.currentTarget.value);
+    },
+    [],
+  );
+  const handleFocus = useCallback((event: React.FocusEvent<HTMLInputElement>) => {
+    event.currentTarget.select();
+  }, []);
+  const commit = useCallback(() => {
+    const normalized = draft.trim().normalize('NFKC');
+    const number = /^\d+$/.test(normalized) ? Number(normalized) : NaN;
+    if (!Number.isSafeInteger(number) || total === 0) {
+      setDraft(String(position));
+      return;
+    }
+    const next = Math.min(total, Math.max(1, number));
+    setDraft(String(next));
+    if (next !== position) onJump(next);
+  }, [draft, onJump, position, total]);
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.blur();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setDraft(String(position));
+      }
+    },
+    [position],
+  );
+
+  return (
+    <input
+      className='private-bluesky-review__position'
+      type='text'
+      inputMode='numeric'
+      size={Math.max(3, String(total).length)}
+      value={draft}
+      disabled={disabled || total === 0}
+      aria-label={intl.formatMessage({
+        id: 'deck.private_bluesky.review_position',
+        defaultMessage: 'Review position',
+      })}
+      onFocus={handleFocus}
+      onChange={handleChange}
+      onBlur={commit}
+      onKeyDown={handleKeyDown}
+    />
+  );
+};
+
 const CandidateReview: React.FC<{
   columnUuid?: string;
   initialTab?: State;
@@ -356,23 +476,33 @@ const CandidateReview: React.FC<{
     ? `/api/web/tag_discovery/${encodeURIComponent(columnUuid)}/candidates`
     : '/api/web/private_bluesky/candidates';
   const { search } = useLocation();
+  const storageKey = `mastodon:feed-review:${me ?? 'owner'}:${endpoint}`;
+  const batchReview = !initialCandidate;
   const [tab, setTab] = useState<State>(() => {
     const requested = new URLSearchParams(search).get('state');
+    const saved = readReviewValue(`${storageKey}:tab`);
     return (
       initialCandidate?.state ??
       initialTab ??
-      (requested === 'followed' ||
-      requested === 'excluded' ||
-      requested === 'deferred'
-        ? requested
-        : 'pending')
+      states.find((state) => state === requested) ??
+      states.find((state) => state === saved) ??
+      'pending'
     );
   });
   const [view, setView] = useState<View>('detail');
-  const [tier, setTier] = useState<Tier>();
-  const [order, setOrder] = useState<Order>('activity');
-  const [offset, setOffset] = useState(initialCandidate?.offset ?? 0);
-  const [selectedId, setSelectedId] = useState(initialCandidate?.id);
+  const [tier, setTier] = useState<Tier | undefined>(() =>
+    batchReview ? savedReviewTier(storageKey, tab) : undefined,
+  );
+  const [order, setOrder] = useState<Order>(() =>
+    batchReview && readReviewValue(`${storageKey}:order`) === 'recent'
+      ? 'recent'
+      : 'activity',
+  );
+  const [position, setPosition] = useState<ReviewPosition>(() =>
+    initialCandidate
+      ? { offset: initialCandidate.offset, candidateId: initialCandidate.id }
+      : savedReviewPosition(storageKey, tab, tier, order),
+  );
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<CandidatePage>();
   const [loading, setLoading] = useState(true);
@@ -385,6 +515,7 @@ const CandidateReview: React.FC<{
   const tierTab = tab === 'deferred' || tab === 'excluded';
   const detailView = view === 'detail';
   const pageSize = detailView ? 1 : LIST_PAGE_SIZE;
+  const offset = data?.offset ?? position.offset;
   const candidate = detailView ? data?.items[0] : undefined;
   const reviewPosts = useOurtReviewPosts(
     candidate ? `${endpoint}/${candidate.id}` : undefined,
@@ -616,6 +747,13 @@ const CandidateReview: React.FC<{
     setLoading(true);
     setError(false);
     setPreview(undefined);
+    const positionKey = reviewPositionKey(storageKey, tab, tier, order);
+    if (batchReview) {
+      writeReviewValue(`${storageKey}:tab`, tab);
+      writeReviewValue(`${storageKey}:order`, order);
+      if (tab === 'deferred' || tab === 'excluded')
+        writeReviewValue(`${storageKey}:tier:${tab}`, tier ?? null);
+    }
     const fetchPage = async () => {
       try {
         const { data: page } = await api().get<CandidatePage>(endpoint, {
@@ -623,15 +761,22 @@ const CandidateReview: React.FC<{
             state: tab,
             tier,
             order,
-            offset,
+            offset: position.offset,
             limit: pageSize,
             include_posts: detailView,
-            candidate_id: selectedId,
+            ...(batchReview
+              ? { resume_id: position.candidateId }
+              : { candidate_id: position.candidateId }),
           },
           signal: controller.signal,
         });
         if (!controller.signal.aborted) {
           setData(page);
+          if (batchReview)
+            writeReviewValue(positionKey, {
+              offset: page.offset ?? position.offset,
+              candidateId: page.items[0]?.id,
+            });
           body.current?.scrollTo({ top: 0 });
         }
       } catch (requestError) {
@@ -649,14 +794,15 @@ const CandidateReview: React.FC<{
     };
   }, [
     authorized,
+    batchReview,
     detailView,
     dispatch,
     endpoint,
-    offset,
     order,
     pageSize,
+    position,
     revision,
-    selectedId,
+    storageKey,
     tab,
     tier,
   ]);
@@ -677,62 +823,84 @@ const CandidateReview: React.FC<{
     };
   }, [data, loading, tab]);
 
+  const navigate = useCallback(
+    (next: ReviewPosition) => {
+      if (batchReview)
+        writeReviewValue(reviewPositionKey(storageKey, tab, tier, order), next);
+      setPosition(next);
+      setData(undefined);
+      setPreview(undefined);
+    },
+    [batchReview, order, storageKey, tab, tier],
+  );
+
   const handleTab = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
       const selected = event.currentTarget.value as State;
       if (selected === tab && detailView) return;
+      const nextTier = batchReview
+        ? savedReviewTier(storageKey, selected)
+        : undefined;
       setTab(selected);
-      setTier(undefined);
-      setSelectedId(undefined);
+      setTier(nextTier);
       setView('detail');
-      setOffset(0);
+      setPosition(
+        batchReview
+          ? savedReviewPosition(storageKey, selected, nextTier, order)
+          : { offset: 0 },
+      );
       setPreview(undefined);
       setData(undefined);
     },
-    [detailView, tab],
+    [batchReview, detailView, order, storageKey, tab],
   );
 
   const handleView = useCallback(() => {
-    setSelectedId(undefined);
     setView(detailView ? 'list' : 'detail');
-    if (detailView)
-      setOffset(Math.floor(offset / LIST_PAGE_SIZE) * LIST_PAGE_SIZE);
-    setPreview(undefined);
-    setData(undefined);
-  }, [detailView, offset]);
+    navigate({
+      offset: detailView ? Math.floor(offset / LIST_PAGE_SIZE) * LIST_PAGE_SIZE : offset,
+    });
+  }, [detailView, navigate, offset]);
 
   const openCandidate = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
-      setSelectedId(event.currentTarget.dataset.id);
-      setOffset(offset + Number(event.currentTarget.value));
       setView('detail');
-      setData(undefined);
-      setPreview(undefined);
+      navigate({
+        offset: offset + Number(event.currentTarget.value),
+        candidateId: event.currentTarget.dataset.id,
+      });
     },
-    [offset],
+    [navigate, offset],
   );
 
   const handleTier = useCallback(
     (event: React.ChangeEvent<HTMLSelectElement>) => {
-      setTier(
-        event.target.value ? (Number(event.target.value) as Tier) : undefined,
+      const nextTier = event.target.value ? (Number(event.target.value) as Tier) : undefined;
+      setTier(nextTier);
+      setPosition(
+        batchReview
+          ? savedReviewPosition(storageKey, tab, nextTier, order)
+          : { offset: 0 },
       );
-      setSelectedId(undefined);
-      setOffset(0);
       setData(undefined);
       setPreview(undefined);
     },
-    [],
+    [batchReview, order, storageKey, tab],
   );
 
   const handleOrder = useCallback(
     (event: React.ChangeEvent<HTMLSelectElement>) => {
-      setSelectedId(undefined);
-      setOrder(event.target.value as Order);
-      setOffset(0);
+      const nextOrder = event.target.value as Order;
+      setOrder(nextOrder);
+      setPosition(
+        batchReview
+          ? savedReviewPosition(storageKey, tab, tier, nextOrder)
+          : { offset: 0 },
+      );
       setData(undefined);
+      setPreview(undefined);
     },
-    [],
+    [batchReview, storageKey, tab, tier],
   );
 
   const reviewDecision = useCallback(
@@ -756,9 +924,6 @@ const CandidateReview: React.FC<{
           });
           void dispatch(fetchPrivateBlueskyPosts());
         }
-        setData(undefined);
-        setPreview(undefined);
-        setSelectedId(undefined);
         const destination =
           decision === 'approve'
             ? 'followed'
@@ -769,12 +934,10 @@ const CandidateReview: React.FC<{
         const remaining = (data?.total ?? 0) - (stays ? 0 : 1);
         const lastOffset =
           Math.floor(Math.max(0, remaining - 1) / pageSize) * pageSize;
-        setOffset((value) => {
-          // Deferring again moves the item to the back of that tier.
-          const next =
-            stays && detailView && decision !== 'defer' ? value + 1 : value;
-          return Math.min(next, lastOffset);
-        });
+        // Deferring again moves the item to the back of that tier.
+        const next =
+          stays && detailView && decision !== 'defer' ? offset + 1 : offset;
+        navigate({ offset: Math.min(next, lastOffset) });
         setRevision((value) => value + 1);
       } catch (requestError) {
         dispatch(showAlertForError(requestError));
@@ -789,6 +952,8 @@ const CandidateReview: React.FC<{
       dispatch,
       endpoint,
       loading,
+      navigate,
+      offset,
       pageSize,
       tab,
       tagReview,
@@ -837,18 +1002,17 @@ const CandidateReview: React.FC<{
     setRevision((value) => value + 1);
   }, []);
   const nextPage = useCallback(() => {
-    if (data?.next_offset != null) {
-      setSelectedId(undefined);
-      setOffset(data.next_offset);
-      setData(undefined);
-    }
-  }, [data]);
+    if (data?.next_offset != null) navigate({ offset: data.next_offset });
+  }, [data, navigate]);
   const previousPage = useCallback(() => {
-    setSelectedId(undefined);
-    setOffset((value) => Math.max(0, value - pageSize));
-    setData(undefined);
-  }, [pageSize]);
-
+    navigate({ offset: Math.max(0, offset - pageSize) });
+  }, [navigate, offset, pageSize]);
+  const jumpToPosition = useCallback(
+    (number: number) => {
+      navigate({ offset: number - 1 });
+    },
+    [navigate],
+  );
   const previewImage = preview?.post.images[preview.index];
   const relationshipLabel = (item: Candidate) => {
     if (item.relationship === 'following')
@@ -958,7 +1122,13 @@ const CandidateReview: React.FC<{
                   ‹
                 </button>
                 <span>
-                  {intl.formatNumber(data?.items.length ? offset + 1 : 0)}
+                  <ReviewPositionInput
+                    key={data?.items.length ? offset + 1 : 0}
+                    position={data?.items.length ? offset + 1 : 0}
+                    total={data?.total ?? 0}
+                    disabled={busy || loading}
+                    onJump={jumpToPosition}
+                  />
                   {!detailView && data && data.items.length > 1 && (
                     <>–{intl.formatNumber(offset + data.items.length)}</>
                   )}
@@ -1704,7 +1874,7 @@ const PrivateBlueskyCandidates: React.FC<{
       setProvider(event.currentTarget.value as DeckReviewProvider);
       setCandidateDid(undefined);
       setSection('review');
-      setReviewTab('pending');
+      setReviewTab(undefined);
     },
     [],
   );
@@ -1718,7 +1888,7 @@ const PrivateBlueskyCandidates: React.FC<{
   const changeConfiguration = useCallback(
     (event: React.ChangeEvent<HTMLSelectElement>) => {
       setColumnUuid(event.target.value);
-      setReviewTab('pending');
+      setReviewTab(undefined);
     },
     [],
   );
@@ -1746,18 +1916,6 @@ const PrivateBlueskyCandidates: React.FC<{
         role='group'
         aria-label={heading}
       >
-        {tagDiscovery && (
-          <button
-            type='button'
-            value='follow'
-            aria-label='Follow Bot'
-            aria-pressed={follow}
-            onClick={changeProvider}
-          >
-            <strong>Follow Bot</strong>
-            <small>Fediverse</small>
-          </button>
-        )}
         {privateBlueskyFeed && (
           <button
             type='button'
@@ -1773,6 +1931,18 @@ const PrivateBlueskyCandidates: React.FC<{
                 defaultMessage='Registered accounts'
               />
             </small>
+          </button>
+        )}
+        {tagDiscovery && (
+          <button
+            type='button'
+            value='follow'
+            aria-label='Follow Bot'
+            aria-pressed={follow}
+            onClick={changeProvider}
+          >
+            <strong>Follow Bot</strong>
+            <small>Fediverse</small>
           </button>
         )}
       </div>

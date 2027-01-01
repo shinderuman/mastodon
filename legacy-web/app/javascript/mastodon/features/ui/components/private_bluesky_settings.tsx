@@ -105,7 +105,6 @@ export const PrivateBlueskySettings: React.FC<{ columnUuid?: string }> = ({
       openDeckReview({
         columnUuid,
         provider: 'bluesky',
-        initialTab: 'pending',
       });
     else
       history.push(

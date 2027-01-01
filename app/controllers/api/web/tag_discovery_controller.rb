@@ -86,14 +86,18 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
     page_scope = selected_scope.joins("LEFT JOIN (#{recent.to_sql}) AS recent_images ON recent_images.tag_discovery_account_id = tag_discovery_accounts.id")
                      .select('tag_discovery_accounts.*, COALESCE(recent_images.image_count, 0) AS image_count, recent_images.last_post_at')
     page_scope = page_scope.order(:deferred_at) if view == 'deferred'
-    page_scope = page_scope.order(Arel.sql('image_count DESC')) unless params[:order] == 'recent'
-    page_scope = page_scope.order(Arel.sql('last_post_at DESC NULLS LAST'), :id)
+    page_scope = page_scope.order(Arel.sql('COALESCE(recent_images.image_count, 0) DESC')) unless params[:order] == 'recent'
+    page_scope = page_scope.order(Arel.sql('recent_images.last_post_at DESC NULLS LAST'), :id)
     include_posts = params.key?(:include_posts) ? truthy_param?(:include_posts) : %w(pending deferred).include?(view)
     offset = [params[:offset].to_i, 0].max
+    if params[:resume_id].present?
+      offset = page_scope.pluck(:id).map(&:to_s).index(params[:resume_id].to_s) || offset
+    end
+    offset = [offset, [total - 1, 0].max].min
     limit = limit_param(20, 50)
     page = params[:candidate_id].present? ? page_scope.where(id: params[:candidate_id]).limit(1) : page_scope.offset(offset).limit(limit)
     page = page.includes(:target_account, :follow_account).to_a
-    render json: { counts: counts, tier_counts: tier_counts, total: total, items: page.map { |record| review_json(record, include_posts) },
+    render json: { counts: counts, tier_counts: tier_counts, total: total, offset: offset, items: page.map { |record| review_json(record, include_posts) },
                    next_offset: offset + page.size < total ? offset + page.size : nil,
                    collecting: %w(pending deferred).include?(view) && page.any? { |record| record.review_sampled_at.nil? } }
   end

@@ -206,9 +206,12 @@ export const ColumnsArea = forwardRef<
         ? undefined
         : new URLSearchParams(search).get('did') ?? undefined,
       initialTab:
-        state === 'followed' || state === 'excluded' || state === 'deferred'
+        state === 'followed' ||
+        state === 'excluded' ||
+        state === 'deferred' ||
+        state === 'pending'
           ? state
-          : 'pending',
+          : undefined,
     };
   }, [minimalShell, search, singleColumn, timelinePath]);
   const [review, setReview] = useState<

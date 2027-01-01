@@ -394,6 +394,7 @@
   "deck.private_bluesky.approve": "フォロー",
   "deck.private_bluesky.exclude": "除外",
   "deck.private_bluesky.defer": "保留",
+  "deck.private_bluesky.review_position": "審査位置",
   "deck.private_bluesky.restore": "除外を取り消す",
   "deck.private_bluesky.image_count": "過去7日間のタグ付き画像投稿 {count}件",
   "deck.private_bluesky.image": "画像を拡大",

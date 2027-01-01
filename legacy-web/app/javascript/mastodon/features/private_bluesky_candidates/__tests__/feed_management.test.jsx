@@ -33,6 +33,7 @@ const reviewPage = items => ({ items, counts: { pending: 0, deferred: 0, followe
 
 beforeEach(() => {
   vi.resetAllMocks();
+  localStorage.clear();
   HTMLElement.prototype.scrollTo = vi.fn();
   requests.get.mockImplementation(async (path, options) => {
     if (path === '/api/web/tag_discovery') return { data: { items: [{ column_uuid:'test-column', tag:'StabilityAI', follow_account:'follow_bot' }] } };
@@ -91,4 +92,51 @@ it('adds the account from column settings without navigating to review', async (
   await waitFor(() => expect(requests.post).toHaveBeenCalledWith(`${blueskyPath}/sources`, { handle:'https://bsky.app/profile/newartist.bsky.social' }));
   await waitFor(() => expect(input.value).toBe(''));
   expect(requests.get).not.toHaveBeenCalledWith(`${blueskyPath}/candidates/locate`, expect.anything());
+});
+
+it('saves the current tier and exact candidate, restores them after reopening, and accepts a typed position', async () => {
+  const store = configureStore({ reducer: () => ({}) });
+  let reranked = false;
+  requests.get.mockImplementation(async (path, options) => {
+    if (path === '/api/web/tag_discovery') return { data: { items: [] } };
+    const { offset = 0, resume_id: resumeId } = options.params;
+    const actualOffset = reranked && resumeId === '7' ? 8 : offset;
+    const id = resumeId ?? String(offset + 1);
+    return { data: {
+      ...reviewPage([{ id, handle: `artist${id}.bsky.social`, display_name: `Artist ${id}`, image_count: 5, posts: [] }]),
+      counts: { pending: 25, deferred: 25, followed: 25, excluded: 25 },
+      tier_counts: { deferred: { 1: 25, 2: 25, 3: 25 }, excluded: { 1: 25, 2: 25, 3: 25 } },
+      total: 25, offset: actualOffset, next_offset: actualOffset < 24 ? actualOffset + 1 : null,
+    } };
+  });
+  const review = () => <Provider store={store}><PrivateBlueskyCandidates initialProvider='bluesky' /></Provider>;
+  const first = render(review());
+  await screen.findByText('Artist 1');
+  const providers = screen.getAllByRole('button').filter(button => ['Bluesky', 'Follow Bot'].includes(button.getAttribute('aria-label')));
+  expect(providers.map(button => button.getAttribute('aria-label'))).toEqual(['Bluesky', 'Follow Bot']);
+  fireEvent.click(screen.getByRole('button', { name: /Excluded/ }));
+  const tier = await screen.findByRole('combobox', { name: 'Tier' });
+  fireEvent.change(tier, { target: { value: '2' } });
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Review position' }).disabled).toBe(false));
+  const input = screen.getByRole('textbox', { name: 'Review position' });
+  input.focus();
+  fireEvent.change(input, { target: { value: '7' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await screen.findByText('Artist 7');
+  expect(screen.getByRole('textbox', { name: 'Review position' }).value).toBe('7');
+  first.unmount();
+
+  reranked = true;
+  render(review());
+  await screen.findByText('Artist 7');
+  expect(screen.getByRole('button', { name: /Excluded/ }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('combobox', { name: 'Tier' }).value).toBe('2');
+  expect(screen.getByRole('textbox', { name: 'Review position' }).value).toBe('9');
+  expect(requests.get).toHaveBeenCalledWith(`${blueskyPath}/candidates`, expect.objectContaining({ params: expect.objectContaining({ state: 'excluded', tier: 2, offset: 6, resume_id: '7' }) }));
+
+  const resumedInput = screen.getByRole('textbox', { name: 'Review position' });
+  fireEvent.change(resumedInput, { target: { value: '999' } });
+  fireEvent.blur(resumedInput);
+  await screen.findByText('Artist 25');
+  expect(screen.getByRole('textbox', { name: 'Review position' }).value).toBe('25');
 });

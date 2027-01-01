@@ -66,6 +66,20 @@ RSpec.describe 'Private Bluesky candidates' do
       expect(response.parsed_body).to include(id: candidate.id.to_s, state: 'excluded', offset: 0)
     end
 
+    it 'resumes the saved account in its current position or clamps a stale offset after reclassification' do
+      candidate.exclude!(2)
+      another.exclude!(2)
+      another.private_bluesky_candidate_posts.create!(uri: "at://#{another.did}/app.bsky.feed.post/example", published_at: 1.hour.ago, images: review_images(5))
+
+      get path, params: { state: 'excluded', tier: 2, resume_id: candidate.id, offset: 0, limit: 1 }
+      expect(response).to have_http_status(200)
+      expect(response.parsed_body).to include(offset: 1, total: 2, items: [a_hash_including(id: candidate.id.to_s)])
+
+      candidate.defer!(3)
+      get path, params: { state: 'excluded', tier: 2, resume_id: candidate.id, offset: 1, limit: 1 }
+      expect(response.parsed_body).to include(offset: 0, total: 1, items: [a_hash_including(id: another.id.to_s)])
+    end
+
     it 'includes sample images on request for every review tab and omits them for lists' do
       %w(pending deferred followed excluded).each_with_index do |view, index|
         candidate = PrivateBlueskyCandidate.create!(account: owner.account, did: "did:plc:candidate#{index}", state: view == 'deferred' ? 'pending' : view, deferred_at: view == 'deferred' ? Time.current : nil)
