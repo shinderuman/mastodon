@@ -87,6 +87,32 @@ RSpec.describe 'Private Bluesky reader' do
       expect(response.parsed_body[:statuses].first[:content]).to include('&lt;private text&gt;')
     end
 
+    it 'orders the timeline by receipt and returns every new post even if its publication date is older' do
+      get '/api/web/private_bluesky/posts', params: { limit: 1 }
+      latest_id = response.parsed_body[:latest_id]
+      expect(response.parsed_body).to include(latest_id: external_post.id.to_s, arrivals: [])
+
+      incoming = (1..2).map do |index|
+        source.private_bluesky_posts.create!(uri: "at://#{did}/app.bsky.feed.post/delayed#{index}", cid: "cid#{index}", ai_illustration_tagged: true, source_url: "https://bsky.app/profile/#{did}/post/delayed#{index}", published_at: 1.day.ago)
+      end
+
+      get '/api/web/private_bluesky/posts', params: { since_id: latest_id, limit: 1 }
+      expect(response.parsed_body).to include(arrivals: [incoming.first.virtual_id], more_arrivals: true)
+      expect(response.parsed_body[:statuses].pluck(:id)).to eq([incoming.first.virtual_id])
+
+      get '/api/web/private_bluesky/posts', params: { since_id: response.parsed_body[:latest_id], limit: 1 }
+      expect(response.parsed_body).to include(arrivals: [incoming.last.virtual_id], more_arrivals: false)
+
+      get '/api/web/private_bluesky/posts', params: { limit: 2 }
+      expect(response.parsed_body[:statuses].pluck(:id)).to eq(incoming.reverse.map(&:virtual_id))
+      expect(response.parsed_body[:statuses].first[:private_bluesky_received_at]).to eq(incoming.last.created_at.iso8601(6))
+      expect(response.parsed_body[:arrivals]).to be_empty
+
+      get '/api/web/private_bluesky/posts', params: { cursor: response.parsed_body[:next_cursor], limit: 2 }
+      expect(response.parsed_body[:statuses].pluck(:id)).to eq([external_post.virtual_id])
+      expect(response.parsed_body[:arrivals]).to be_empty
+    end
+
     it 'excludes pre-existing untagged posts from the feed while preserving saved posts' do
       external_post.update!(ai_illustration_tagged: false, favourited_at: Time.current)
       get '/api/web/private_bluesky/posts'

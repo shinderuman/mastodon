@@ -24,6 +24,7 @@ class PrivateBlueskyStatus
       content: simple_format(@post.text),
       private_bluesky_text: @post.text,
       private_bluesky_did: @source.did,
+      private_bluesky_received_at: @post.created_at.iso8601(6),
       private_bluesky_hidden: @post.hidden_at.present?,
       replies_count: 0,
       reblogs_count: 0,

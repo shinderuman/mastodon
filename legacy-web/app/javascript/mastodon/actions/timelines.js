@@ -120,7 +120,7 @@ export function expandTimeline(timelineId, path, params = {}, refreshLatest = fa
       const next = getLinks(response).refs.find(link => link.rel === 'next');
 
       dispatch(importFetchedStatuses(response.data));
-      dispatch(expandTimelineSuccess(timelineId, response.data, next ? next.uri : null, response.status === 206, isLoadingRecent, isLoadingMore, isLoadingRecent && preferPendingItems));
+      dispatch(expandTimelineSuccess(timelineId, response.data, next ? next.uri : null, response.status === 206, isLoadingRecent, isLoadingMore, isLoadingRecent && preferPendingItems, refreshLatest));
 
       if (timelineId === 'home' && !isLoadingMore && !isLoadingRecent) {
         const now = new Date();
@@ -191,7 +191,7 @@ export function expandTimelineRequest(timeline, isLoadingMore) {
   };
 }
 
-export function expandTimelineSuccess(timeline, statuses, next, partial, isLoadingRecent, isLoadingMore, usePendingItems) {
+export function expandTimelineSuccess(timeline, statuses, next, partial, isLoadingRecent, isLoadingMore, usePendingItems, refreshLatest = false) {
   return {
     type: TIMELINE_EXPAND_SUCCESS,
     timeline,
@@ -200,6 +200,7 @@ export function expandTimelineSuccess(timeline, statuses, next, partial, isLoadi
     partial,
     isLoadingRecent,
     usePendingItems,
+    refreshLatest,
     skipLoading: !isLoadingMore,
   };
 }

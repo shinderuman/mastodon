@@ -18,11 +18,19 @@ export function fetchPrivateBlueskyPosts(expand = false) {
 
     dispatch({ type: PRIVATE_BLUESKY_FETCH_REQUEST, skipLoading: true });
     try {
-      const { data } = await api().get('/api/web/private_bluesky/posts', {
-        params: { limit: 80, ...(expand ? { cursor: list.get('next') } : {}) },
-      });
-      dispatch(importFetchedStatuses(data.statuses));
-      dispatch({ type: PRIVATE_BLUESKY_FETCH_SUCCESS, statuses: data.statuses, next: data.next_cursor, expand, skipLoading: true });
+      let sinceId = list.get('latestId');
+      let moreArrivals;
+      do {
+        const { data } = await api().get('/api/web/private_bluesky/posts', {
+          params: { limit: 80, ...(expand ? { cursor: list.get('next') } : { since_id: sinceId }) },
+        });
+        const current = getState().getIn(['status_lists', 'privateBluesky']);
+        const arrivals = (data.arrivals ?? []).filter(id => !current.get('items').has(id) && !current.get('hiddenIds').has(id));
+        moreArrivals = !expand && data.more_arrivals && data.latest_id !== sinceId;
+        sinceId = data.latest_id;
+        dispatch(importFetchedStatuses(data.statuses));
+        dispatch({ type: PRIVATE_BLUESKY_FETCH_SUCCESS, statuses: data.statuses, next: data.next_cursor, latestId: sinceId, arrivals, moreArrivals, expand, skipLoading: true });
+      } while (moreArrivals);
     } catch (error) {
       dispatch({ type: PRIVATE_BLUESKY_FETCH_FAIL, error, skipLoading: true });
     }

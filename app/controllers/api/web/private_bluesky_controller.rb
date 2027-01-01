@@ -78,17 +78,28 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
 
   def posts
     limit = limit_param(DEFAULT_STATUSES_LIMIT, PrivateBlueskyFeed::MAX_PAGE_SIZE)
-    scope = PrivateBlueskyFeed.posts(current_account).includes(:private_bluesky_source, :private_bluesky_media)
+    scope = PrivateBlueskyFeed.posts(current_account)
     cursor = PrivateBlueskyCursor.decode(current_account, 'private_bluesky_posts', params[:cursor])
+    since_id = nil
+    latest_id = nil
+    more_arrivals = false
     if cursor.present?
-      scope = scope.where('(published_at, id) < (?, ?)', Time.iso8601(cursor['published_at']), cursor['id'])
+      scope = scope.where(id: ...cursor.fetch('id'))
+    elsif params[:since_id].present?
+      raise Mastodon::InvalidParameterError, 'Invalid since_id' unless params[:since_id].to_s.match?(/\A\d{1,19}\z/)
+
+      since_id = params[:since_id].to_i
+      arrivals = scope.where('id > ?', since_id).order(:id).limit(limit + 1).pluck(:id)
+      latest_id = arrivals.first(limit).last || since_id
+      more_arrivals = limit.positive? && arrivals.size > limit
+      scope = scope.where(id: ..latest_id)
     end
-    page = scope.order(published_at: :desc, id: :desc).limit(limit + 1).to_a
-    next_cursor = if limit.positive? && page.size > limit
-                    last = page[limit - 1]
-                    PrivateBlueskyCursor.encode(current_account, 'private_bluesky_posts', { 'published_at' => last.published_at.iso8601(6), 'id' => last.id })
-                  end
-    render json: { statuses: page.first(limit).map { |post| PrivateBlueskyStatus.new(post).as_json }, next_cursor: next_cursor }
+    page = scope.includes(:private_bluesky_source, :private_bluesky_media).order(id: :desc).limit(limit + 1).to_a
+    items = page.first(limit)
+    next_cursor = PrivateBlueskyCursor.encode(current_account, 'private_bluesky_posts', { 'id' => items.last.id }) if limit.positive? && page.size > limit
+    render json: { statuses: items.map { |post| PrivateBlueskyStatus.new(post).as_json }, next_cursor: next_cursor,
+                   latest_id: (latest_id || items.first&.id || 0).to_s, more_arrivals: more_arrivals,
+                   arrivals: since_id ? items.select { |post| post.id > since_id }.map(&:virtual_id) : [] }
   end
 
   def favourites

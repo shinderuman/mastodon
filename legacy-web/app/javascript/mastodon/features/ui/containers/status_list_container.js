@@ -63,7 +63,7 @@ const makeMapStateToProps = () => {
     const selected = selectedPrivateBlueskySources(state);
     const externalIds = includePrivateBluesky ? external.get('items').filter(id => selected.includes(state.statuses.getIn([id, 'private_bluesky_did']))).toList() : ImmutableList();
     return {
-      statusIds: includePrivateBluesky ? mergePrivateBlueskyTimeline(nativeIds, externalIds, state.statuses) : nativeIds,
+      statusIds: includePrivateBluesky ? mergePrivateBlueskyTimeline(nativeIds, externalIds, state.statuses, state.getIn(['timelines', timelineId, 'mixedLiveIds'])) : nativeIds,
       lastId: state.getIn(['timelines', timelineId, 'items'])?.last(),
       isLoading: state.getIn(['timelines', timelineId, 'isLoading'], initialLoadingState) || !!(includePrivateBluesky && external.get('isLoading')),
       isPartial: state.getIn(['timelines', timelineId, 'isPartial'], false),

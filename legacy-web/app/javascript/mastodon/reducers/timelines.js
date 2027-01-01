@@ -6,6 +6,7 @@ import {
   muteAccountSuccess,
   unfollowAccountSuccess
 } from '../actions/accounts';
+import { PRIVATE_BLUESKY_FETCH_SUCCESS } from '../actions/private_bluesky';
 import {
   TIMELINE_UPDATE,
   TIMELINE_CLEAR,
@@ -28,6 +29,7 @@ import {
 } from '../actions/timelines_typed';
 import { compareId } from '../compare_id';
 import { expandedHashtagTimeline } from '../hashtag_timeline';
+import { privateBlueskyPostId } from '../features/ui/util/private_bluesky';
 
 /** @type {ImmutableMap<string, typeof initialTimeline>} */
 const initialState = ImmutableMap();
@@ -44,6 +46,34 @@ const initialTimeline = ImmutableMap({
   /** @type {ImmutableList<string>} */
   items: ImmutableList(),
 });
+
+const isMixedHashtagTimeline = timeline => {
+  const key = `hashtag:${expandedHashtagTimeline.tag.toLowerCase()}`;
+  const name = timeline.toLowerCase();
+  return name === key || name.startsWith(`${key}:private:`);
+};
+
+// Track the order in which live updates from both services become visible.
+const prependMixedLiveIds = (map, ids) => {
+  if (ids.isEmpty()) return map;
+
+  const visible = map.get('items').toSet();
+  const previous = map.get('mixedLiveIds', ImmutableOrderedSet()).filter(id => privateBlueskyPostId(id) || visible.has(id));
+  return map.set('mixedLiveIds', ImmutableOrderedSet(ids).subtract(previous).union(previous));
+};
+
+const recordRecentNativeItems = (previous, current, timeline) => {
+  if (!isMixedHashtagTimeline(timeline)) return current;
+
+  const oldItems = previous.getIn([timeline, 'items'], ImmutableList());
+  const firstId = oldItems.find(id => !isNonStatusId(id));
+  return current.update(timeline, map => {
+    const ids = map.get('items').filter(id => !isNonStatusId(id))
+      .takeWhile(id => !firstId || compareId(id, firstId) > 0)
+      .filterNot(id => oldItems.includes(id));
+    return prependMixedLiveIds(map, ids);
+  });
+};
 
 
 const expandNormalizedTimeline = (state, timeline, statuses, next, isPartial, isLoadingRecent, usePendingItems) => {
@@ -140,6 +170,7 @@ const updateTimeline = (state, timeline, status, usePendingItems) => {
   return state.update(timeline, initialTimeline, map => map.withMutations(mMap => {
     if (!top || retainItems) mMap.set('unread', unread + 1);
     mMap.set('items', retainedIds.unshift(status.get('id')));
+    if (isMixedHashtagTimeline(timeline)) prependMixedLiveIds(mMap, ImmutableList([status.get('id')]));
   }));
 };
 
@@ -209,15 +240,23 @@ const reconnectTimeline = (state, usePendingItems) => {
 /** @type {import('@reduxjs/toolkit').Reducer<typeof initialState>} */
 export default function timelines(state = initialState, action) {
   switch(action.type) {
+  case PRIVATE_BLUESKY_FETCH_SUCCESS:
+    if (!action.arrivals?.length) return state;
+    return state.map((map, timeline) => isMixedHashtagTimeline(timeline) ? prependMixedLiveIds(map, ImmutableList(action.arrivals)) : map);
   case TIMELINE_LOAD_PENDING:
-    return state.update(action.timeline, initialTimeline, map =>
-      map.update('items', list => map.get('pendingItems').concat(list.take(40))).set('pendingItems', ImmutableList()).set('unread', 0));
+    return state.update(action.timeline, initialTimeline, map => {
+      const pending = map.get('pendingItems');
+      const updated = map.update('items', list => pending.concat(list.take(40))).set('pendingItems', ImmutableList()).set('unread', 0);
+      return isMixedHashtagTimeline(action.timeline) ? prependMixedLiveIds(updated, pending.filterNot(isNonStatusId)) : updated;
+    });
   case TIMELINE_EXPAND_REQUEST:
     return state.update(action.timeline, initialTimeline, map => map.set('isLoading', true));
   case TIMELINE_EXPAND_FAIL:
     return state.update(action.timeline, initialTimeline, map => map.set('isLoading', false));
-  case TIMELINE_EXPAND_SUCCESS:
-    return expandNormalizedTimeline(state, action.timeline, fromJS(action.statuses), action.next, action.partial, action.isLoadingRecent, action.usePendingItems);
+  case TIMELINE_EXPAND_SUCCESS: {
+    const updated = expandNormalizedTimeline(state, action.timeline, fromJS(action.statuses), action.next, action.partial, action.isLoadingRecent, action.usePendingItems);
+    return action.isLoadingRecent || action.refreshLatest ? recordRecentNativeItems(state, updated, action.timeline) : updated;
+  }
   case TIMELINE_UPDATE:
     return updateTimeline(state, action.timeline, fromJS(action.status), action.usePendingItems);
   case TIMELINE_CLEAR:
@@ -230,7 +269,10 @@ export default function timelines(state = initialState, action) {
     return state.update(
       action.timeline,
       initialTimeline,
-      map => map.set('isPartial', true).set('items', ImmutableList()).set('pendingItems', ImmutableList()).set('unread', 0),
+      map => {
+        const cleared = map.set('isPartial', true).set('items', ImmutableList()).set('pendingItems', ImmutableList()).set('unread', 0);
+        return map.has('mixedLiveIds') ? cleared.update('mixedLiveIds', ids => ids.filter(privateBlueskyPostId)) : cleared;
+      },
     );
   case TIMELINE_INSERT:
     return state.update(

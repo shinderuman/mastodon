@@ -134,7 +134,8 @@ export default function statusLists(state = initialState, action) {
         const items = action.expand ? map.get('items').union(ids) : ids.union(map.get('items'));
         map.set('items', items.subtract(map.get('hiddenIds', ImmutableOrderedSet())));
         if (action.expand || !map.get('loaded') || (!map.get('next') && map.get('items').size <= 80)) map.set('next', action.next);
-        map.set('isLoading', false);
+        if (!action.expand) map.set('latestId', action.latestId);
+        map.set('isLoading', !!action.moreArrivals);
         map.set('loaded', true);
       });
     });

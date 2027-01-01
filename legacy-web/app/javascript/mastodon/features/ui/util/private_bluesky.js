@@ -1,5 +1,6 @@
 import { List as ImmutableList } from 'immutable';
 import { privateBlueskySources } from 'mastodon/initial_state';
+import { compareId } from 'mastodon/compare_id';
 
 /** @param {import('mastodon/store').RootState} state
  *  @returns {typeof privateBlueskySources}
@@ -21,14 +22,21 @@ export const privateBlueskyPostId = id => typeof id === 'string' && /^private-bl
 
 export const privateBlueskyNumericId = id => id.slice('private-bluesky-'.length);
 
-export function mergePrivateBlueskyTimeline(nativeIds, externalIds, statuses) {
-  const date = id => Date.parse(statuses.getIn([id, 'created_at'])) || 0;
-  const pending = externalIds.filter(id => statuses.has(id)).sort((first, second) => date(second) - date(first) || second.localeCompare(first)).toArray();
+export function mergePrivateBlueskyTimeline(nativeIds, externalIds, statuses, liveIds = ImmutableList()) {
+  // Mastodon orders its server timeline by Snowflake ID, whose high bits are the
+  // timestamp assigned when delivering the status (or its original timestamp for backfills).
+  const date = id => privateBlueskyPostId(id)
+    ? Date.parse(statuses.getIn([id, 'private_bluesky_received_at'], statuses.getIn([id, 'created_at']))) || 0
+    : Number(BigInt(id) >> BigInt(16));
+  const visible = nativeIds.concat(externalIds).toSet();
+  const live = liveIds.filter(id => visible.has(id) && statuses.has(id)).toList();
+  const liveSet = live.toSet();
+  const pending = externalIds.filter(id => statuses.has(id) && !liveSet.has(id)).sort((first, second) => date(second) - date(first) || compareId(privateBlueskyNumericId(second), privateBlueskyNumericId(first))).toArray();
   const merged = [];
   let index = 0;
 
   // Keep existing Mastodon entries and gap markers in their original order.
-  nativeIds.forEach(id => {
+  nativeIds.filterNot(id => liveSet.has(id)).forEach(id => {
     if (id !== null && statuses.has(id)) {
       while (index < pending.length && date(pending[index]) >= date(id)) {
         merged.push(pending[index++]);
@@ -37,5 +45,5 @@ export function mergePrivateBlueskyTimeline(nativeIds, externalIds, statuses) {
     merged.push(id);
   });
 
-  return ImmutableList(merged.concat(pending.slice(index)));
+  return live.concat(merged, pending.slice(index));
 }
