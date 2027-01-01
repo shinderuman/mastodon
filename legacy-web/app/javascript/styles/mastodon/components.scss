@@ -3371,6 +3371,8 @@ a.account__display-name {
 
   &__records { padding: 16px; }
 
+  &__configuration-form { max-width: 680px; }
+
   &__form {
     display: flex;
     flex-wrap: wrap;

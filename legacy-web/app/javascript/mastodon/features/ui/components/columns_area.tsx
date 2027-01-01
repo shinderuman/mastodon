@@ -202,6 +202,10 @@ export const ColumnsArea = forwardRef<
     return {
       columnUuid: tagReview?.[1] ?? new URLSearchParams(search).get('column_uuid') ?? undefined,
       provider: tagReview ? 'follow' : 'bluesky',
+      initialSection:
+        tagReview && new URLSearchParams(search).get('section') === 'settings'
+          ? 'settings'
+          : undefined,
       candidateDid: tagReview
         ? undefined
         : new URLSearchParams(search).get('did') ?? undefined,
@@ -475,6 +479,7 @@ export const ColumnsArea = forwardRef<
                             multiColumn: boolean;
                             params: { columnUuid?: string };
                             initialTab?: DeckReviewSelection['initialTab'];
+                            initialSection?: DeckReviewSelection['initialSection'];
                             initialProvider?: DeckReviewSelection['provider'];
                             initialCandidateDid?: string;
                             initialFollowCandidate?: DeckReviewSelection['followCandidate'];
@@ -485,6 +490,7 @@ export const ColumnsArea = forwardRef<
                             multiColumn
                             params={{ columnUuid: review.columnUuid }}
                             initialTab={review.initialTab}
+                            initialSection={review.initialSection}
                             initialProvider={review.provider}
                             initialCandidateDid={review.candidateDid}
                             initialFollowCandidate={review.followCandidate}

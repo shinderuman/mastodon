@@ -31,6 +31,7 @@ import type {
   DeckReviewProvider,
   DeckReviewTab,
 } from '../ui/util/deck_context';
+import { TagDiscoveryConfiguration } from '../ui/components/tag_discovery_settings';
 import { getOurtImages } from '../ui/util/ourt_ai';
 
 import { FollowBotRecords, HiddenBlueskyPosts } from './feed_management_records';
@@ -1765,7 +1766,7 @@ const LocatedBlueskyReview: React.FC<{ did: string }> = ({ did }) => {
   );
 };
 
-type ManagementSection = 'review' | 'history' | 'exclusions' | 'hidden';
+type ManagementSection = 'review' | 'history' | 'exclusions' | 'hidden' | 'settings';
 
 interface DiscoveryConfiguration {
   column_uuid: string;
@@ -1777,6 +1778,7 @@ const PrivateBlueskyCandidates: React.FC<{
   multiColumn?: boolean;
   params?: { columnUuid?: string };
   initialTab?: State;
+  initialSection?: 'settings';
   initialProvider?: DeckReviewProvider;
   initialCandidateDid?: string;
   initialFollowCandidate?: { id: string; state: State };
@@ -1785,6 +1787,7 @@ const PrivateBlueskyCandidates: React.FC<{
   multiColumn,
   params,
   initialTab,
+  initialSection,
   initialProvider,
   initialCandidateDid,
   initialFollowCandidate,
@@ -1806,7 +1809,12 @@ const PrivateBlueskyCandidates: React.FC<{
     (!multiColumn ? new URLSearchParams(search).get('did') ?? undefined : undefined);
   const [candidateDid, setCandidateDid] = useState(requestedDid);
   const [followCandidate, setFollowCandidate] = useState(initialFollowCandidate);
-  const [section, setSection] = useState<ManagementSection>('review');
+  const requestedSettings =
+    initialSection === 'settings' ||
+    (new URLSearchParams(search).get('section') === 'settings' && !!requestedColumn);
+  const [section, setSection] = useState<ManagementSection>(
+    requestedSettings ? 'settings' : 'review',
+  );
   const [reviewTab, setReviewTab] = useState<State | undefined>(initialTab);
   const [configurations, setConfigurations] = useState<
     DiscoveryConfiguration[]
@@ -1850,9 +1858,12 @@ const PrivateBlueskyCandidates: React.FC<{
           (current) =>
             data.items.find((item) => item.column_uuid === current)
               ?.column_uuid ??
+            (requestedSettings && current === requestedColumn
+              ? current
+              : undefined) ??
             data.items.find((item) => item.tag?.toLowerCase() === 'stabilityai')
               ?.column_uuid ??
-            data.items[0]?.column_uuid,
+            data.items[0]?.column_uuid ?? requestedColumn,
         );
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -1866,7 +1877,7 @@ const PrivateBlueskyCandidates: React.FC<{
     return () => {
       controller.abort();
     };
-  }, [configRevision, dispatch]);
+  }, [configRevision, dispatch, requestedColumn, requestedSettings]);
 
   useEffect(() => {
     setCandidateDid(requestedDid);
@@ -1907,6 +1918,7 @@ const PrivateBlueskyCandidates: React.FC<{
   }, []);
   const follow = provider === 'follow';
   const authorized = follow ? tagDiscovery : privateBlueskyFeed;
+  const selectedConfigSaved = configurations.some((config) => config.column_uuid === columnUuid);
 
   return (
     <Column
@@ -1958,7 +1970,9 @@ const PrivateBlueskyCandidates: React.FC<{
       </div>
       {authorized && (
         <>
-          {follow && configurations.length > 1 && (
+          {follow &&
+            (configurations.length > 1 ||
+              (columnUuid && !selectedConfigSaved && configurations.length > 0)) && (
             <div className='feed-management__configuration'>
               <label>
                 <FormattedMessage
@@ -1966,6 +1980,14 @@ const PrivateBlueskyCandidates: React.FC<{
                   defaultMessage='Follow Bot configuration'
                 />{' '}
                 <select value={columnUuid ?? ''} onChange={changeConfiguration}>
+                  {columnUuid && !selectedConfigSaved && (
+                    <option value={columnUuid}>
+                      <FormattedMessage
+                        id='deck.management.unsaved_configuration'
+                        defaultMessage='New configuration'
+                      />
+                    </option>
+                  )}
                   {configurations.map((config) => (
                     <option key={config.column_uuid} value={config.column_uuid}>
                       {config.tag ? `#${config.tag} · ` : ''}@
@@ -2016,6 +2038,17 @@ const PrivateBlueskyCandidates: React.FC<{
                     defaultMessage='Excluded accounts'
                   />
                 </button>
+                <button
+                  type='button'
+                  value='settings'
+                  aria-pressed={section === 'settings'}
+                  onClick={changeSection}
+                >
+                  <FormattedMessage
+                    id='deck.management.patrol_settings'
+                    defaultMessage='Patrol settings'
+                  />
+                </button>
               </>
             ) : (
               <button
@@ -2051,11 +2084,21 @@ const PrivateBlueskyCandidates: React.FC<{
                 />
               </button>
             </div>
-          ) : follow && !columnUuid ? (
+          ) : follow && columnUuid && section === 'settings' ? (
+            <div className='scrollable feed-management__records'>
+              <div className='feed-management__configuration-form'>
+                <TagDiscoveryConfiguration
+                  key={columnUuid}
+                  columnUuid={columnUuid}
+                  onSaved={retryConfigurations}
+                />
+              </div>
+            </div>
+          ) : follow && (!columnUuid || !selectedConfigSaved) ? (
             <div className='empty-column-indicator'>
               <FormattedMessage
                 id='deck.management.no_configuration'
-                defaultMessage='Save a Follow Bot configuration in a hashtag column first.'
+                defaultMessage='Open patrol settings from a hashtag column to configure Follow Bot.'
               />
             </div>
           ) : section === 'review' && !follow && candidateDid ? (

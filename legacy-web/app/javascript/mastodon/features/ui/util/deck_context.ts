@@ -65,6 +65,7 @@ export interface DeckReviewSelection {
   columnUuid?: string;
   provider?: DeckReviewProvider;
   initialTab?: DeckReviewTab;
+  initialSection?: 'settings';
   candidateDid?: string;
   followCandidate?: { id: string; state: DeckReviewTab };
 }

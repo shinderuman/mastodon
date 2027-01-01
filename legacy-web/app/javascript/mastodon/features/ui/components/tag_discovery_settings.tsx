@@ -29,12 +29,11 @@ interface DiscoveryConfig {
 
 const intervals = [5, 10, 15, 30, 60];
 
-export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
-  columnUuid,
-}) => {
+export const TagDiscoveryConfiguration: React.FC<{
+  columnUuid: string;
+  onSaved: () => void;
+}> = ({ columnUuid, onSaved }) => {
   const dispatch = useAppDispatch();
-  const history = useAppHistory();
-  const openDeckReview = useContext(DeckReviewContext);
   const path = `/api/web/tag_discovery/${encodeURIComponent(columnUuid)}`;
   const [config, setConfig] = useState<DiscoveryConfig | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -68,35 +67,6 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
       controller.abort();
     };
   }, [loadConfig]);
-
-  useEffect(() => {
-    if (!config?.saved) return;
-    let cancelled = false;
-    const refreshCount = async () => {
-      try {
-        const { data } = await api().get<DiscoveryConfig>(path);
-        if (!cancelled)
-          setConfig((current) =>
-            current
-              ? { ...current, review_pending_count: data.review_pending_count }
-              : current,
-          );
-      } catch {
-        // Keep the last known count; the review screen loads its own data.
-      }
-    };
-    const unlisten = history.listen(() => {
-      void refreshCount();
-    });
-    const timer = window.setInterval(() => {
-      void refreshCount();
-    }, 60_000);
-    return () => {
-      cancelled = true;
-      unlisten();
-      window.clearInterval(timer);
-    };
-  }, [config?.saved, history, path]);
 
   const update = useCallback((changes: Partial<DiscoveryConfig>) => {
     setConfig((current) => (current ? { ...current, ...changes } : current));
@@ -211,12 +181,13 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
       setConfig(data);
       setTags(data.custom_tags.join(' '));
       setDirty(false);
+      onSaved();
     } catch (error) {
       dispatch(showAlertForError(error));
     } finally {
       setBusy(false);
     }
-  }, [busy, config, dispatch, path, tags]);
+  }, [busy, config, dispatch, onSaved, path, tags]);
 
   const handleSave = useCallback(() => {
     void save();
@@ -225,14 +196,6 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
   const retryLoad = useCallback(() => {
     void loadConfig();
   }, [loadConfig]);
-  const openReview = useCallback(() => {
-    if (openDeckReview) openDeckReview({ columnUuid });
-    else
-      history.push(
-        `/tag_discovery/${encodeURIComponent(columnUuid)}/candidates`,
-      );
-  }, [columnUuid, history, openDeckReview]);
-
   if (!config)
     return loadingError ? (
       <button type='button' className='text-btn' onClick={retryLoad}>
@@ -295,58 +258,62 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
               ))}
             </select>
           </label>
-          <h3 className='deck-settings-heading'>
-            <FormattedMessage
-              id='deck.discovery.servers'
-              defaultMessage='Patrol servers'
-            />
-          </h3>
-          {config.sources.map((source) => (
-            <div key={source.host} className='deck-private-bluesky-source'>
-              <span>
-                {source.host}
-                {source.last_error && (
-                  <small className='deck-discovery-error'>
-                    <FormattedMessage
-                      id='deck.discovery.source_error'
-                      defaultMessage='Fetch failed'
-                    />
-                  </small>
-                )}
-              </span>
-              <button
-                type='button'
-                className='text-btn'
-                value={source.host}
-                disabled={busy}
-                onClick={removeHost}
-              >
+        </>
+      )}
+      <h3 className='deck-settings-heading'>
+        <FormattedMessage
+          id='deck.discovery.servers'
+          defaultMessage='Patrol servers'
+        />
+      </h3>
+      {config.sources.map((source) => (
+        <div key={source.host} className='deck-private-bluesky-source'>
+          <span>
+            {source.host}
+            {source.last_error && (
+              <small className='deck-discovery-error' title={source.last_error}>
                 <FormattedMessage
-                  id='deck.discovery.remove'
-                  defaultMessage='Remove'
+                  id='deck.discovery.source_error'
+                  defaultMessage='Fetch failed'
                 />
-              </button>
-            </div>
-          ))}
-          <div className='deck-discovery-input-row'>
-            <input
-              type='text'
-              aria-label='Server domain'
-              placeholder='example.com'
-              value={host}
-              onChange={changeHost}
-              onKeyDown={handleHostKey}
-              disabled={busy}
+              </small>
+            )}
+          </span>
+          <button
+            type='button'
+            className='text-btn'
+            value={source.host}
+            disabled={busy}
+            onClick={removeHost}
+          >
+            <FormattedMessage
+              id='deck.discovery.remove'
+              defaultMessage='Remove'
             />
-            <button
-              type='button'
-              className='text-btn'
-              disabled={busy || !host.trim()}
-              onClick={handleAddHost}
-            >
-              <FormattedMessage id='deck.discovery.add' defaultMessage='Add' />
-            </button>
-          </div>
+          </button>
+        </div>
+      ))}
+      <div className='deck-discovery-input-row'>
+        <input
+          type='text'
+          aria-label='Server domain'
+          placeholder='example.com'
+          value={host}
+          onChange={changeHost}
+          onKeyDown={handleHostKey}
+          disabled={busy}
+        />
+        <button
+          type='button'
+          className='text-btn'
+          disabled={busy || !host.trim()}
+          onClick={handleAddHost}
+        >
+          <FormattedMessage id='deck.discovery.add' defaultMessage='Add' />
+        </button>
+      </div>
+      {config.enabled && (
+        <>
           <h3 className='deck-settings-heading'>
             <FormattedMessage
               id='deck.discovery.conditions'
@@ -433,22 +400,49 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
           defaultMessage='Save settings'
         />
       </button>
-      {config.saved && (
-        <div className='deck-discovery-management'>
-          <button
-            type='button'
-            className='button private-bluesky-review-link'
-            disabled={dirty || busy}
-            onClick={openReview}
-          >
-            <FormattedMessage
-              id='deck.management.open'
-              defaultMessage='Open feed management'
-            />
-            <span>{config.review_pending_count.toLocaleString()}</span>
-          </button>
-        </div>
-      )}
+    </div>
+  );
+};
+
+export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({ columnUuid }) => {
+  const history = useAppHistory();
+  const openDeckReview = useContext(DeckReviewContext);
+  const [config, setConfig] = useState<DiscoveryConfig>();
+  const path = `/api/web/tag_discovery/${encodeURIComponent(columnUuid)}`;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const { data } = await api().get<DiscoveryConfig>(path, { signal: controller.signal });
+        if (!controller.signal.aborted) setConfig(data);
+      } catch {
+        // The management screen can load the configuration directly.
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 60_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [path]);
+
+  const open = useCallback(() => {
+    const initialSection = config?.saved ? undefined : 'settings';
+    if (openDeckReview) {
+      openDeckReview({ columnUuid, provider: 'follow', initialSection });
+    } else {
+      history.push(`/tag_discovery/${encodeURIComponent(columnUuid)}/candidates${initialSection ? '?section=settings' : ''}`);
+    }
+  }, [columnUuid, config?.saved, history, openDeckReview]);
+
+  return (
+    <div className='deck-column-settings'>
+      <button type='button' className='button private-bluesky-review-link' onClick={open}>
+        <FormattedMessage id='deck.management.open' defaultMessage='Open feed management' />
+        {config?.saved && <span>{config.review_pending_count.toLocaleString()}</span>}
+      </button>
     </div>
   );
 };

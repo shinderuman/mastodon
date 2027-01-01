@@ -5,9 +5,11 @@ import { fromJS } from 'immutable';
 import { fireEvent, render, screen, waitFor } from '@/testing/rendering';
 
 import { PrivateBlueskySettings } from 'mastodon/features/ui/components/private_bluesky_settings';
+import { TagDiscoverySettings } from 'mastodon/features/ui/components/tag_discovery_settings';
+import { DeckReviewContext } from 'mastodon/features/ui/util/deck_context';
 import PrivateBlueskyCandidates from '../index';
 
-const requests = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn(), unhide: vi.fn() }));
+const requests = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), unhide: vi.fn() }));
 
 vi.mock('mastodon/api', async (importOriginal) => ({
   ...await importOriginal(),
@@ -146,4 +148,42 @@ it('saves the current tier and exact candidate, restores them after reopening, a
   fireEvent.blur(resumedInput);
   await screen.findByText('Artist 25');
   expect(screen.getByRole('textbox', { name: 'Review position' }).value).toBe('25');
+});
+
+it('manages the Follow Bot polling servers from its feed management tab', async () => {
+  const store = configureStore({ reducer: () => ({}) });
+  let config = {
+    saved: true, enabled: true, follow_account: 'follow_bot', interval_minutes: 10,
+    only_media: true, japanese_only: true, tag_mode: 'column', custom_tags: [],
+    sources: [{ host: 'example.com', last_error: null }], review_pending_count: 4,
+  };
+  requests.get.mockImplementation(async path => {
+    if (path === '/api/web/tag_discovery') return { data: { items: [{ column_uuid: 'test-column', tag: 'StabilityAI', follow_account: 'follow_bot' }] } };
+    if (path === configPath) return { data: config };
+    return { data: reviewPage([]) };
+  });
+  requests.post.mockResolvedValue({ data: { host: 'new.example.com' } });
+  requests.put.mockImplementation(async (_path, payload) => {
+    config = { ...config, sources: payload.hosts.map(host => ({ host, last_error: null })) };
+    return { data: config };
+  });
+  render(<Provider store={store}><PrivateBlueskyCandidates params={{ columnUuid: 'test-column' }} initialProvider='follow' /></Provider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Patrol settings' }));
+  const domain = await screen.findByRole('textbox', { name: 'Server domain' });
+  expect(screen.getByText('example.com')).toBeTruthy();
+  fireEvent.change(domain, { target: { value: 'new.example.com' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add', exact: true }));
+  await screen.findByText('new.example.com');
+  fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  await waitFor(() => expect(requests.put).toHaveBeenCalledWith(configPath, expect.objectContaining({ hosts: ['example.com', 'new.example.com'] })));
+});
+
+it('keeps a single management entry in the column and opens unsaved configuration at patrol settings', async () => {
+  const store = configureStore({ reducer: () => ({}) });
+  const open = vi.fn();
+  requests.get.mockResolvedValue({ data: { saved: false, review_pending_count: 0 } });
+  render(<Provider store={store}><DeckReviewContext.Provider value={open}><TagDiscoverySettings columnUuid='new-column' /></DeckReviewContext.Provider></Provider>);
+  expect(screen.queryByRole('textbox', { name: 'Server domain' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open feed management' }));
+  expect(open).toHaveBeenCalledWith({ columnUuid: 'new-column', provider: 'follow', initialSection: 'settings' });
 });
