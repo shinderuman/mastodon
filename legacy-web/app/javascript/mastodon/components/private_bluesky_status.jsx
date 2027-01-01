@@ -2,12 +2,13 @@ import { useState, useCallback } from 'react';
 import { useIntl } from 'react-intl';
 
 import PersonRemoveIcon from '@/material-icons/400-24px/person_remove.svg?react';
+import RepeatIcon from '@/material-icons/400-24px/repeat.svg?react';
 import StarIcon from '@/material-icons/400-24px/star-fill.svg?react';
 import StarBorderIcon from '@/material-icons/400-24px/star.svg?react';
 import VisibilityIcon from '@/material-icons/400-24px/visibility.svg?react';
 import VisibilityOffIcon from '@/material-icons/400-24px/visibility_off.svg?react';
 import { openModal } from 'mastodon/actions/modal';
-import { removePrivateBlueskySource, setPrivateBlueskyPostHidden, togglePrivateBlueskyFavourite } from 'mastodon/actions/private_bluesky';
+import { removePrivateBlueskySource, setPrivateBlueskyPostHidden, sharePrivateBlueskyPost, togglePrivateBlueskyFavourite } from 'mastodon/actions/private_bluesky';
 import { Avatar } from 'mastodon/components/avatar';
 import { ContentWarning } from 'mastodon/components/content_warning';
 import { Hotkeys } from 'mastodon/components/hotkeys';
@@ -55,6 +56,12 @@ export function PrivateBlueskyStatus({ id, deckPresentation = {} }) {
     event.preventDefault();
     if (status) window.open(status.get('url'), '_blank', 'noopener');
   }, [status]);
+
+  const sharePost = useCallback(event => {
+    event.preventDefault();
+    event.stopPropagation();
+    dispatch(sharePrivateBlueskyPost(id));
+  }, [dispatch, id]);
 
   const removeSource = useCallback(async event => {
     event?.stopPropagation();
@@ -123,6 +130,7 @@ export function PrivateBlueskyStatus({ id, deckPresentation = {} }) {
           )}
           {!deckPresentation.hideActionBar && (
             <div className='status__action-bar status__action-bar--aligned'>
+              <div className='status__action-bar__button-wrapper status__action-bar__boost'><IconButton className='status__action-bar__button' title={intl.formatMessage({ id: 'deck.private_bluesky.share_post', defaultMessage: 'Copy post URL to composer' })} icon='retweet' iconComponent={RepeatIcon} onClick={sharePost} /></div>
               <div className='status__action-bar__button-wrapper status__action-bar__favourite'><IconButton className='status__action-bar__button star-icon' active={favourited} title={favouriteLabel} icon='star' iconComponent={favourited ? StarIcon : StarBorderIcon} disabled={saving} onClick={toggleFavourite} /></div>
               <div className='status__action-bar__button-wrapper status__action-bar__hide'><IconButton className='status__action-bar__button' active={hidden} title={intl.formatMessage(hidden ? { id: 'deck.private_bluesky.unhide_post', defaultMessage: 'Show this Bluesky post' } : { id: 'deck.private_bluesky.hide_post', defaultMessage: 'Hide this Bluesky post' })} icon='visibility-off' iconComponent={hidden ? VisibilityIcon : VisibilityOffIcon} disabled={saving} onClick={toggleHidden} /></div>
               <div className='status__action-bar__button-wrapper status__action-bar__last'><IconButton className='status__action-bar__button' title={intl.formatMessage({ id: 'deck.private_bluesky.remove_account_from_post', defaultMessage: 'Stop importing this Bluesky account' })} icon='person-remove' iconComponent={PersonRemoveIcon} disabled={saving || !source} onClick={removeSource} /></div>

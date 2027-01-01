@@ -60,8 +60,10 @@ export const ColumnIndexContext = createContext(1);
 export const DeckRouteContext = createContext(false);
 
 export type DeckReviewTab = 'pending' | 'deferred' | 'followed' | 'excluded';
+export type DeckReviewProvider = 'follow' | 'bluesky';
 export interface DeckReviewSelection {
   columnUuid?: string;
+  provider?: DeckReviewProvider;
   initialTab?: DeckReviewTab;
 }
 

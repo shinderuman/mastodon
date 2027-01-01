@@ -7,8 +7,14 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
   before_action :private_response!
 
   def add_source
-    PrivateBlueskySourceService.new.call(current_account, params[:handle])
-    render json: PrivateBlueskyFeed.source_list(current_account)
+    source = PrivateBlueskySourceService.new.call(current_account, params[:handle])
+    sources = PrivateBlueskyFeed.source_list(current_account)
+    if truthy_param?(:include_candidate)
+      candidate = PrivateBlueskyCandidate.find_by!(account: current_account, did: source.did)
+      render json: { sources: sources, candidate_id: candidate.id.to_s }
+    else
+      render json: sources
+    end
   end
 
   def remove_source
@@ -152,9 +158,9 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
                               .where.not(hidden_at: nil)
     scope = scope.where('private_bluesky_posts.id < ?', params[:before_id].to_i) if params[:before_id].to_s.match?(/\A\d+\z/)
     limit = limit_param(40, 50)
-    page = scope.includes(:private_bluesky_source).order(id: :desc).limit(limit + 1).to_a
+    page = scope.includes(:private_bluesky_source, :private_bluesky_media).order(id: :desc).limit(limit + 1).to_a
     items = page.first(limit)
-    render json: { items: items.map { |post| { id: post.virtual_id, url: post.source_url, text: post.text.truncate(120), handle: post.private_bluesky_source.handle, hidden_at: post.hidden_at } },
+    render json: { items: items.map { |post| hidden_post_json(post) },
                    next_id: limit.positive? && page.size > limit ? items.last.id.to_s : nil }
   end
 
@@ -216,6 +222,13 @@ class Api::Web::PrivateBlueskyController < Api::Web::BaseController
 
   def set_post
     @post = PrivateBlueskyPost.joins(:private_bluesky_source).where(private_bluesky_sources: { account_id: current_account.id }).find(params[:id])
+  end
+
+  def hidden_post_json(post)
+    source = post.private_bluesky_source
+    preview = PrivateBlueskyStatus.new(post).media_attachments.first&.fetch(:preview_url, nil) unless post.sensitive?
+    { id: post.virtual_id, url: post.source_url, text: post.text.truncate(280), handle: source.handle, display_name: source.display_name,
+      avatar_url: source.avatar_url, hidden_at: post.hidden_at, preview_url: preview, sensitive: post.sensitive? }
   end
 
   def render_post

@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useState } from 'react';
 
-import { FormattedMessage, FormattedDate, FormattedTime } from 'react-intl';
+import { FormattedMessage } from 'react-intl';
 
 import { showAlertForError } from 'mastodon/actions/alerts';
 import api from 'mastodon/api';
@@ -27,21 +27,6 @@ interface DiscoveryConfig {
   review_pending_count: number;
 }
 
-interface DiscoveryRecord {
-  id: string;
-  acct: string;
-  source_host: string | null;
-  followed_at: string | null;
-  excluded: boolean;
-}
-
-interface RecordPage {
-  items: DiscoveryRecord[];
-  next_id: string | null;
-}
-
-type RecordView = 'history' | 'exclusions';
-
 const intervals = [5, 10, 15, 30, 60];
 
 export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
@@ -56,12 +41,6 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
   const [busy, setBusy] = useState(false);
   const [host, setHost] = useState('');
   const [tags, setTags] = useState('');
-  const [view, setView] = useState<RecordView | null>(null);
-  const [records, setRecords] = useState<RecordPage>({
-    items: [],
-    next_id: null,
-  });
-  const [exclusion, setExclusion] = useState('');
   const [loadingError, setLoadingError] = useState(false);
 
   const loadConfig = useCallback(
@@ -232,7 +211,6 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
       setConfig(data);
       setTags(data.custom_tags.join(' '));
       setDirty(false);
-      setView(null);
     } catch (error) {
       dispatch(showAlertForError(error));
     } finally {
@@ -244,105 +222,6 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
     void save();
   }, [save]);
 
-  const loadRecords = useCallback(
-    async (target: RecordView, before?: string) => {
-      setBusy(true);
-      try {
-        const { data } = await api().get<RecordPage>(`${path}/${target}`, {
-          params: before ? { before_id: before } : undefined,
-        });
-        setRecords((current) =>
-          before ? { ...data, items: [...current.items, ...data.items] } : data,
-        );
-        setView(target);
-      } catch (error) {
-        dispatch(showAlertForError(error));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [dispatch, path],
-  );
-
-  const toggleView = useCallback(
-    (event: React.MouseEvent<HTMLButtonElement>) => {
-      const target = event.currentTarget.value as RecordView;
-      if (view === target) setView(null);
-      else void loadRecords(target);
-    },
-    [loadRecords, view],
-  );
-
-  const loadMore = useCallback(() => {
-    if (view && records.next_id) void loadRecords(view, records.next_id);
-  }, [loadRecords, records.next_id, view]);
-
-  const changeExclusion = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      setExclusion(event.target.value);
-    },
-    [],
-  );
-
-  const exclude = useCallback(
-    async (acct: string) => {
-      setBusy(true);
-      try {
-        const { data } = await api().post<DiscoveryRecord>(
-          `${path}/exclusions`,
-          { acct },
-        );
-        setRecords((current) => ({
-          ...current,
-          items:
-            view === 'history'
-              ? current.items.map((item) => (item.id === data.id ? data : item))
-              : [data, ...current.items.filter((item) => item.id !== data.id)],
-        }));
-        setExclusion('');
-      } catch (error) {
-        dispatch(showAlertForError(error));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [dispatch, path, view],
-  );
-
-  const handleExclude = useCallback(() => {
-    if (exclusion.trim()) void exclude(exclusion);
-  }, [exclude, exclusion]);
-  const excludeFromHistory = useCallback(
-    (event: React.MouseEvent<HTMLButtonElement>) => {
-      void exclude(event.currentTarget.value);
-    },
-    [exclude],
-  );
-
-  const unexclude = useCallback(
-    async (id: string) => {
-      setBusy(true);
-      try {
-        await api().delete(`${path}/exclusions/${id}`);
-        setRecords((current) => ({
-          ...current,
-          items: current.items.filter((item) => item.id !== id),
-        }));
-      } catch (error) {
-        dispatch(showAlertForError(error));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [dispatch, path],
-  );
-
-  const handleUnexclude = useCallback(
-    (event: React.MouseEvent<HTMLButtonElement>) => {
-      void unexclude(event.currentTarget.value);
-    },
-    [unexclude],
-  );
   const retryLoad = useCallback(() => {
     void loadConfig();
   }, [loadConfig]);
@@ -563,125 +442,11 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({
             onClick={openReview}
           >
             <FormattedMessage
-              id='deck.private_bluesky.review'
-              defaultMessage='Review follow candidates'
+              id='deck.management.open'
+              defaultMessage='Open feed management'
             />
             <span>{config.review_pending_count.toLocaleString()}</span>
           </button>
-          <div className='deck-discovery-input-row'>
-            <button
-              type='button'
-              className='text-btn'
-              value='history'
-              aria-expanded={view === 'history'}
-              disabled={busy || dirty}
-              onClick={toggleView}
-            >
-              <FormattedMessage
-                id='deck.discovery.history'
-                defaultMessage='Follow history'
-              />
-            </button>
-            <button
-              type='button'
-              className='text-btn'
-              value='exclusions'
-              aria-expanded={view === 'exclusions'}
-              disabled={busy || dirty}
-              onClick={toggleView}
-            >
-              <FormattedMessage
-                id='deck.discovery.exclusions'
-                defaultMessage='Excluded accounts'
-              />
-            </button>
-          </div>
-          {view && !dirty && (
-            <>
-              {records.items.map((record) => (
-                <div className='deck-private-bluesky-source' key={record.id}>
-                  <span>
-                    {record.acct}
-                    {view === 'history' && record.followed_at && (
-                      <small className='deck-discovery-date'>
-                        <FormattedDate value={record.followed_at} />{' '}
-                        <FormattedTime value={record.followed_at} />
-                      </small>
-                    )}
-                  </span>
-                  {view === 'history' ? (
-                    <button
-                      type='button'
-                      className='text-btn'
-                      value={record.acct}
-                      onClick={excludeFromHistory}
-                      disabled={busy || record.excluded}
-                    >
-                      <FormattedMessage
-                        id='deck.discovery.exclude'
-                        defaultMessage='Exclude'
-                      />
-                    </button>
-                  ) : (
-                    <button
-                      type='button'
-                      className='text-btn'
-                      value={record.id}
-                      onClick={handleUnexclude}
-                      disabled={busy}
-                    >
-                      <FormattedMessage
-                        id='deck.discovery.remove'
-                        defaultMessage='Remove'
-                      />
-                    </button>
-                  )}
-                </div>
-              ))}
-              {records.items.length === 0 && (
-                <FormattedMessage
-                  id='deck.discovery.empty'
-                  defaultMessage='No entries'
-                />
-              )}
-              {records.next_id && (
-                <button
-                  type='button'
-                  className='text-btn'
-                  disabled={busy}
-                  onClick={loadMore}
-                >
-                  <FormattedMessage
-                    id='status.load_more'
-                    defaultMessage='Load more'
-                  />
-                </button>
-              )}
-              {view === 'exclusions' && (
-                <div className='deck-discovery-input-row'>
-                  <input
-                    type='text'
-                    aria-label='Excluded account'
-                    value={exclusion}
-                    placeholder='user@example.com'
-                    onChange={changeExclusion}
-                    disabled={busy}
-                  />
-                  <button
-                    type='button'
-                    className='text-btn'
-                    onClick={handleExclude}
-                    disabled={busy || !exclusion.trim()}
-                  >
-                    <FormattedMessage
-                      id='deck.discovery.add'
-                      defaultMessage='Add'
-                    />
-                  </button>
-                </div>
-              )}
-            </>
-          )}
         </div>
       )}
     </div>

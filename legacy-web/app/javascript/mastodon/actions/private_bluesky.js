@@ -2,6 +2,7 @@ import api from 'mastodon/api';
 import { privateBlueskyNumericId } from 'mastodon/features/ui/util/private_bluesky';
 
 import { showAlertForError } from './alerts';
+import { changeCompose, focusCompose } from './compose';
 import { importFetchedStatus, importFetchedStatuses } from './importer';
 import { favouriteSuccess, unfavouriteSuccess } from './interactions';
 
@@ -10,6 +11,20 @@ export const PRIVATE_BLUESKY_FETCH_SUCCESS = 'PRIVATE_BLUESKY_FETCH_SUCCESS';
 export const PRIVATE_BLUESKY_FETCH_FAIL = 'PRIVATE_BLUESKY_FETCH_FAIL';
 export const PRIVATE_BLUESKY_SOURCES_UPDATE = 'PRIVATE_BLUESKY_SOURCES_UPDATE';
 export const PRIVATE_BLUESKY_POST_VISIBILITY_UPDATE = 'PRIVATE_BLUESKY_POST_VISIBILITY_UPDATE';
+
+export function sharePrivateBlueskyPost(id) {
+  return (dispatch, getState) => {
+    const url = getState().getIn(['statuses', id, 'url']);
+    if (typeof url !== 'string' || !url) return;
+
+    const text = getState().getIn(['compose', 'text'], '');
+    if (!text.split(/\s+/).includes(url)) {
+      const separator = text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n';
+      dispatch(changeCompose(text.trim() ? text + separator + url : url));
+    }
+    dispatch(focusCompose());
+  };
+}
 
 export function fetchPrivateBlueskyPosts(expand = false) {
   return async (dispatch, getState) => {

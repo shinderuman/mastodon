@@ -1811,12 +1811,17 @@ body > [data-popper-placement] {
     align-items: center;
   }
 
-  > :first-child:not(.status__action-bar__favourite) {
+  > :first-child:not(.status__action-bar__favourite, .status__action-bar__boost) {
     justify-self: start;
   }
 
   > .status__action-bar__favourite {
     grid-column: 4;
+  }
+
+  > .status__action-bar__boost {
+    grid-column: 2;
+    justify-self: center;
   }
 
   > .status__action-bar__bookmark {
@@ -3296,6 +3301,170 @@ a.account__display-name {
   display: flex;
   justify-content: space-between;
   gap: 8px;
+}
+
+.feed-management {
+  &__review-content {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+  }
+
+  &__providers {
+    display: flex;
+    gap: 8px;
+    padding: 12px 16px 0;
+
+    button {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 12px;
+      font: inherit;
+      background: var(--color-bg-secondary);
+      color: var(--color-text-primary);
+      border: 1px solid var(--color-border-primary);
+      border-radius: 6px;
+      cursor: pointer;
+
+      &[aria-pressed='true'] {
+        border-color: var(--color-border-brand);
+
+        strong { color: var(--color-text-brand); }
+      }
+
+      small { color: var(--color-text-secondary); }
+    }
+  }
+
+  &__configuration {
+    padding: 8px 16px 0;
+
+    label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    select {
+      max-width: 100%;
+      padding: 6px 10px;
+      background: var(--color-bg-secondary);
+      color: var(--color-text-primary);
+      font: inherit;
+      border: 1px solid var(--color-border-primary);
+      border-radius: 4px;
+    }
+  }
+
+  &__sections {
+    background: transparent;
+    padding: 4px 16px 0;
+
+    button { font-size: 14px; }
+  }
+
+  &__records { padding: 16px; }
+
+  &__form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 16px;
+
+    input {
+      flex: 1;
+      min-width: 160px;
+      padding: 8px 10px;
+      border: 1px solid var(--color-border-primary);
+      border-radius: 4px;
+      background: var(--color-bg-secondary);
+      color: var(--color-text-primary);
+      font: inherit;
+    }
+  }
+
+  &__manual-add {
+    margin: 12px 16px 0;
+    padding: 10px 12px;
+    background: var(--color-bg-secondary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 6px;
+  }
+
+  &__form-hint {
+    flex-basis: 100%;
+    color: var(--color-text-secondary);
+  }
+
+  &__table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: auto;
+
+    th, td {
+      text-align: start;
+      padding: 12px 8px;
+      border-bottom: 1px solid var(--color-border-primary);
+    }
+
+    th {
+      font-weight: 500;
+      color: var(--color-text-secondary);
+      background: var(--color-bg-secondary);
+    }
+
+    td:first-child { overflow-wrap: anywhere; }
+    th:last-child, td:last-child { text-align: end; }
+    td button { white-space: nowrap; }
+  }
+
+  &__hidden-post {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--color-border-primary);
+
+    p {
+      margin: 8px 0;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+
+    a { color: var(--color-text-brand); }
+  }
+
+  &__preview img {
+    width: 88px;
+    height: 76px;
+    object-fit: cover;
+    border-radius: 6px;
+  }
+
+  &__records-footer {
+    display: flex;
+    justify-content: center;
+    padding: 16px;
+    color: var(--color-text-secondary);
+  }
+
+  @media (max-width: 600px) {
+    &__table { font-size: 12px; }
+    &__table :is(th, td) { padding: 8px 4px; }
+    &__table img { display: none; }
+    &__table .button { padding-inline: 6px; font-size: 12px; }
+    &__hidden-post { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+    &__preview:empty { display: none; }
+    &__hidden-post > button { grid-column: 2; }
+  }
 }
 
 .private-bluesky-review {

@@ -66,6 +66,21 @@ RSpec.describe 'Private Bluesky reader' do
       expect(response.parsed_body.pluck(:handle)).to eq([handle])
     end
 
+    it 'returns the newly followed candidate when adding a profile from the management screen' do
+      handle = 'newartist.bsky.social'
+      new_did = 'did:plc:mfnlko5bbxt7f4rqd2f5b3ay'
+      stub_request(:get, 'https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile')
+        .with(query: { actor: new_did })
+        .to_return(status: 200, body: { did: new_did, handle: handle, displayName: 'New artist' }.to_json)
+
+      post '/api/web/private_bluesky/sources', params: { handle: "https://bsky.app/profile/#{new_did.gsub(':', '%3A')}", include_candidate: true }
+
+      expect(response).to have_http_status(200)
+      added = PrivateBlueskyCandidate.find_by!(account: owner.account, did: new_did)
+      expect(added.state).to eq('followed')
+      expect(response.parsed_body).to include(candidate_id: added.id.to_s, sources: array_including(a_hash_including(handle: handle)))
+    end
+
     it 'allows the Bluesky image CDN in the owner web interface' do
       get '/deck/public'
 
@@ -136,6 +151,19 @@ RSpec.describe 'Private Bluesky reader' do
       expect(external_post.reload.hidden_at).to be_nil
       get '/api/web/private_bluesky/posts'
       expect(response.parsed_body[:statuses].pluck(:id)).to include(external_post.virtual_id)
+    end
+
+    it 'provides an image preview for a hidden post without exposing sensitive images in the management list' do
+      preview = 'https://cdn.bsky.app/thumb/example'
+      external_post.private_bluesky_media.create!(remote_url: 'https://cdn.bsky.app/full/example', preview_url: preview, position: 0)
+      external_post.update!(hidden_at: Time.current)
+
+      get '/api/web/private_bluesky/hidden'
+      expect(response.parsed_body[:items].sole).to include(id: external_post.virtual_id, preview_url: preview, sensitive: false)
+
+      external_post.update!(sensitive: true)
+      get '/api/web/private_bluesky/hidden'
+      expect(response.parsed_body[:items].sole).to include(preview_url: nil, sensitive: true)
     end
 
     it 'stores and removes a local favourite without creating a Mastodon status' do

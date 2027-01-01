@@ -92,4 +92,25 @@ module PrivateBlueskyFeed
   rescue Addressable::URI::InvalidURIError
     nil
   end
+
+  def image_views(embed)
+    return [] unless embed.is_a?(Hash)
+
+    embed = embed['media'] if embed['$type'] == 'app.bsky.embed.recordWithMedia#view'
+    return [] unless embed.is_a?(Hash)
+
+    images = case embed['$type']
+             when 'app.bsky.embed.images#view'
+               Array(embed['images']).take(4)
+             when 'app.bsky.embed.gallery#view'
+               Array(embed['items']).select { |item| item['$type'] == 'app.bsky.embed.gallery#viewImage' }.take(20)
+             else
+               []
+             end
+    images.filter_map do |image|
+      full = image_url(image['fullsize'])
+      thumb = image_url(image['thumb'] || image['thumbnail'])
+      { url: full, preview: thumb, description: image['alt'].to_s } if full && thumb
+    end
+  end
 end

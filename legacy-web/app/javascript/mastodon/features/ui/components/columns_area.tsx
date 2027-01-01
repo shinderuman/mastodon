@@ -200,7 +200,8 @@ export const ColumnsArea = forwardRef<
     if (!tagReview && timelinePath !== '/bluesky/candidates') return null;
     const state = new URLSearchParams(search).get('state');
     return {
-      columnUuid: tagReview?.[1],
+      columnUuid: tagReview?.[1] ?? new URLSearchParams(search).get('column_uuid') ?? undefined,
+      provider: tagReview ? 'follow' : 'bluesky',
       initialTab:
         state === 'followed' || state === 'excluded' || state === 'deferred'
           ? state
@@ -468,6 +469,7 @@ export const ColumnsArea = forwardRef<
                             multiColumn: boolean;
                             params: { columnUuid?: string };
                             initialTab?: DeckReviewSelection['initialTab'];
+                            initialProvider?: DeckReviewSelection['provider'];
                             onClose: () => void;
                           }>,
                         ) => (
@@ -475,6 +477,7 @@ export const ColumnsArea = forwardRef<
                             multiColumn
                             params={{ columnUuid: review.columnUuid }}
                             initialTab={review.initialTab}
+                            initialProvider={review.provider}
                             onClose={closeReview}
                           />
                         )}

@@ -29,6 +29,8 @@ RSpec.describe 'Tag discovery settings' do
     get path
 
     expect(response).to have_http_status(404)
+    get '/api/web/tag_discovery'
+    expect(response).to have_http_status(404)
   end
 
   context 'with the administrator permission' do
@@ -41,6 +43,36 @@ RSpec.describe 'Tag discovery settings' do
       expect(response.parsed_body[:saved]).to be false
       expect(response.parsed_body[:sources].pluck(:host)).to eq(TagDiscoveryConfig::DEFAULT_HOSTS)
       expect(TagDiscoveryConfig.count).to eq(0)
+    end
+
+    it 'lists only saved configurations owned by the current account' do
+      TagDiscoveryConfig.create!(owner: owner.account, follow_account: following_user.account, column_uuid: column_uuid)
+      other = Fabricate(:owner_user)
+      TagDiscoveryConfig.create!(owner: other.account, follow_account: following_user.account, column_uuid: 'another-column')
+
+      get '/api/web/tag_discovery'
+
+      expect(response).to have_http_status(200)
+      expect(response.parsed_body[:items].sole).to include(column_uuid: column_uuid, tag: 'StabilityAI', follow_account: following_user.account.username)
+    end
+
+    it 'allows exclusions and restoration from the follow history and exclusion management lists' do
+      config = TagDiscoveryConfig.create!(owner: owner.account, follow_account: following_user.account, column_uuid: column_uuid)
+      entry = config.accounts_for_following.create!(tag_discovery_config: config, acct: 'artist@example.com', followed_at: 1.day.ago, state: 'followed', review_profile: { 'display_name' => 'Artist' })
+
+      get "#{path}/history"
+      expect(response.parsed_body[:items].sole).to include(id: entry.id.to_s, display_name: 'Artist', profile_url: 'https://example.com/@artist', excluded: false)
+
+      post "#{path}/exclusions", params: { acct: entry.acct }
+      expect(response.parsed_body).to include(id: entry.id.to_s, excluded: true, review_tier: 1)
+      get "#{path}/exclusions"
+      expect(response.parsed_body[:items].sole).to include(id: entry.id.to_s, review_tier: 1)
+
+      delete "#{path}/exclusions/#{entry.id}"
+      expect(response).to have_http_status(200)
+      expect(entry.reload).to have_attributes(excluded: false, review_tier: 3)
+      get "#{path}/history"
+      expect(response.parsed_body[:items].sole).to include(id: entry.id.to_s, excluded: false)
     end
 
     it 'detects the API type when saving server addresses' do

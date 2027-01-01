@@ -5,7 +5,7 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
 
   before_action :require_user!
   before_action :require_discovery_owner!
-  before_action :set_config
+  before_action :set_config, except: :configurations
   before_action :private_response!
 
   rescue_from TagDiscoveryRateLimit::CoolingDown do |error|
@@ -15,6 +15,11 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
 
   def show
     render_config
+  end
+
+  def configurations
+    configs = TagDiscoveryConfig.where(owner: current_account).includes(:follow_account).order(:id)
+    render json: { items: configs.map { |config| { column_uuid: config.column_uuid, tag: config.column&.dig('params', 'id') || config.custom_tags.first, follow_account: config.follow_account.username } } }
   end
 
   def update
@@ -189,13 +194,19 @@ class Api::Web::TagDiscoveryController < Api::Web::BaseController
 
   def render_records(scope)
     scope = scope.where('id < ?', params[:before_id].to_i) if params[:before_id].to_s.match?(/\A\d+\z/)
-    records = scope.order(id: :desc).limit(DEFAULT_LIMIT + 1).to_a
+    records = scope.includes(:target_account).order(id: :desc).limit(DEFAULT_LIMIT + 1).to_a
     next_id = records[DEFAULT_LIMIT - 1].id.to_s if records.size > DEFAULT_LIMIT
     render json: { items: records.first(DEFAULT_LIMIT).map { |record| record_json(record) }, next_id: next_id }
   end
 
   def record_json(record)
-    { id: record.id.to_s, acct: record.acct, source_host: record.source_host, followed_at: record.followed_at, excluded: record.excluded? }
+    profile = record.review_profile
+    target = record.target_account
+    username, domain = record.acct.split('@', 2)
+    { id: record.id.to_s, acct: record.acct, source_host: record.source_host, followed_at: record.followed_at, excluded: record.excluded?,
+      review_tier: record.review_tier, updated_at: record.updated_at, display_name: profile['display_name'].presence || target&.display_name.to_s,
+      profile_url: profile['profile_url'].presence || TagDiscoveryReviewSampleService.public_url(target&.url) || "https://#{domain}/@#{username}",
+      avatar_url: profile['avatar_url'].presence || TagDiscoveryReviewSampleService.public_url(target&.avatar_remote_url) }
   end
 
   def review_json(record, include_posts)

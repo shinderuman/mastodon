@@ -2,15 +2,9 @@ import { useCallback, useContext, useEffect, useId, useState } from 'react';
 
 import { FormattedMessage } from 'react-intl';
 
-import { showAlertForError } from 'mastodon/actions/alerts';
-import {
-  fetchPrivateBlueskyPosts,
-  PRIVATE_BLUESKY_SOURCES_UPDATE,
-} from 'mastodon/actions/private_bluesky';
 import { changeSetting } from 'mastodon/actions/settings';
 import api from 'mastodon/api';
 import { useAppHistory } from 'mastodon/components/router';
-import type { privateBlueskySources } from 'mastodon/initial_state';
 import { useAppDispatch, useAppSelector } from 'mastodon/store';
 
 import { DeckReviewContext } from '../util/deck_context';
@@ -21,9 +15,9 @@ import {
   selectPrivateBlueskySources,
 } from '../util/private_bluesky';
 
-import { PrivateBlueskyHiddenSettings } from './private_bluesky_hidden_settings';
-
-export const PrivateBlueskySettings: React.FC = () => {
+export const PrivateBlueskySettings: React.FC<{ columnUuid?: string }> = ({
+  columnUuid,
+}) => {
   const dispatch = useAppDispatch();
   const history = useAppHistory();
   const openDeckReview = useContext(DeckReviewContext);
@@ -31,12 +25,13 @@ export const PrivateBlueskySettings: React.FC = () => {
   const discoveryEnabled = useAppSelector(selectPrivateBlueskyDiscoveryEnabled);
   const discoveryTag = useAppSelector(selectPrivateBlueskyDiscoveryTag);
   const sources = useAppSelector(selectPrivateBlueskySources);
-  const [handle, setHandle] = useState('');
   const [tagDraft, setTagDraft] = useState(discoveryTag);
-  const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<number>();
   const tagInputId = useId();
-  const normalizedTagDraft = tagDraft.trim().normalize('NFKC').replace(/^#/, '');
+  const normalizedTagDraft = tagDraft
+    .trim()
+    .normalize('NFKC')
+    .replace(/^#/, '');
   const tagInvalid = !/^[^\s#]{1,128}$/u.test(normalizedTagDraft);
 
   const saveDiscoveryTag = useCallback(() => {
@@ -45,16 +40,22 @@ export const PrivateBlueskySettings: React.FC = () => {
     setTagDraft(normalizedTagDraft);
   }, [dispatch, normalizedTagDraft, tagInvalid]);
 
-  const handleTagChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-    setTagDraft(event.target.value);
-  }, []);
+  const handleTagChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      setTagDraft(event.target.value);
+    },
+    [],
+  );
 
-  const handleTagKeyDown = useCallback((event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      saveDiscoveryTag();
-    }
-  }, [saveDiscoveryTag]);
+  const handleTagKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        saveDiscoveryTag();
+      }
+    },
+    [saveDiscoveryTag],
+  );
 
   useEffect(() => {
     setTagDraft(discoveryTag);
@@ -91,53 +92,23 @@ export const PrivateBlueskySettings: React.FC = () => {
     [dispatch],
   );
   const handleReview = useCallback(() => {
-    if (openDeckReview) openDeckReview({ initialTab: 'pending' });
-    else history.push('/bluesky/candidates');
-  }, [history, openDeckReview]);
-
-  const updateSources = useCallback(async () => {
-    setBusy(true);
-    try {
-      const { data } = await api().post<typeof privateBlueskySources>(
-        '/api/web/private_bluesky/sources',
-        { handle: handle.trim() },
+    if (openDeckReview)
+      openDeckReview({
+        columnUuid,
+        provider: 'bluesky',
+        initialTab: 'pending',
+      });
+    else
+      history.push(
+        `/bluesky/candidates${columnUuid ? `?column_uuid=${encodeURIComponent(columnUuid)}` : ''}`,
       );
-      dispatch({ type: PRIVATE_BLUESKY_SOURCES_UPDATE, sources: data });
-      setHandle('');
-      void dispatch(fetchPrivateBlueskyPosts());
-    } catch (error) {
-      dispatch(showAlertForError(error));
-    } finally {
-      setBusy(false);
-    }
-  }, [dispatch, handle]);
+  }, [columnUuid, history, openDeckReview]);
 
   const handleEnable = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
       dispatch(changeSetting(['privateBlueskyEnabled'], event.target.checked));
     },
     [dispatch],
-  );
-
-  const handleChange = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      setHandle(event.target.value);
-    },
-    [],
-  );
-
-  const handleAdd = useCallback(() => {
-    void updateSources();
-  }, [updateSources]);
-
-  const handleKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLInputElement>) => {
-      if (event.key === 'Enter' && handle.trim() && !busy) {
-        event.preventDefault();
-        void updateSources();
-      }
-    },
-    [busy, handle, updateSources],
   );
 
   return (
@@ -156,86 +127,72 @@ export const PrivateBlueskySettings: React.FC = () => {
         />
       </label>
       {enabled && (
-        <>
-          <section className='deck-discovery-management'>
-            <h3 className='deck-settings-heading'>
-              <FormattedMessage
-                id='deck.private_bluesky.discovery'
-                defaultMessage='Follow candidate discovery'
-              />
-            </h3>
-            <label className='deck-column-settings__check'>
-              <input
-                type='checkbox'
-                checked={discoveryEnabled}
-                onChange={handleDiscoveryEnable}
-              />
-              <FormattedMessage
-                id='deck.private_bluesky.discovery_enable'
-                defaultMessage='Discover follow candidates'
-              />
-            </label>
-            <label htmlFor={tagInputId}>
-              <FormattedMessage
-                id='deck.private_bluesky.discovery_tag'
-                defaultMessage='Candidate discovery hashtag'
-              />
-            </label>
-            <div className='private-bluesky-discovery-tag'>
-              <input
-                id={tagInputId}
-                type='text'
-                value={tagDraft}
-                maxLength={129}
-                onChange={handleTagChange}
-                onKeyDown={handleTagKeyDown}
-              />
-              <button type='button' className='text-btn' onClick={saveDiscoveryTag} disabled={tagInvalid || normalizedTagDraft === discoveryTag}>
-                <FormattedMessage id='deck.private_bluesky.save_discovery_tag' defaultMessage='Save tag' />
-              </button>
-            </div>
-            <div>
-              <FormattedMessage id='deck.private_bluesky.content_tags' defaultMessage='Posts and review samples use the hashtag column’s tag settings.' />
-            </div>
-            <button
-              type='button'
-              className='button private-bluesky-review-link'
-              onClick={handleReview}
-            >
-              <FormattedMessage
-                id='deck.private_bluesky.review'
-                defaultMessage='Review follow candidates'
-              />
-              {pending !== undefined && <span>{pending.toLocaleString()}</span>}
-            </button>
-          </section>
-          <PrivateBlueskyHiddenSettings />
-          <label>
+        <section className='deck-discovery-management'>
+          <h3 className='deck-settings-heading'>
             <FormattedMessage
-              id='deck.private_bluesky.handle'
-              defaultMessage='Bluesky handle'
+              id='deck.private_bluesky.discovery'
+              defaultMessage='Follow candidate discovery'
             />
+          </h3>
+          <label className='deck-column-settings__check'>
             <input
-              type='text'
-              placeholder='example.bsky.social / https://bsky.app/profile/…'
-              value={handle}
-              onChange={handleChange}
-              onKeyDown={handleKeyDown}
+              type='checkbox'
+              checked={discoveryEnabled}
+              onChange={handleDiscoveryEnable}
+            />
+            <FormattedMessage
+              id='deck.private_bluesky.discovery_enable'
+              defaultMessage='Discover follow candidates'
             />
           </label>
-          <button
-            type='button'
-            className='text-btn'
-            disabled={busy || !handle.trim()}
-            onClick={handleAdd}
-          >
+          <label htmlFor={tagInputId}>
             <FormattedMessage
-              id='deck.private_bluesky.add'
-              defaultMessage='Add account'
+              id='deck.private_bluesky.discovery_tag'
+              defaultMessage='Candidate discovery hashtag'
             />
-          </button>
-        </>
+          </label>
+          <div className='private-bluesky-discovery-tag'>
+            <input
+              id={tagInputId}
+              type='text'
+              value={tagDraft}
+              maxLength={129}
+              onChange={handleTagChange}
+              onKeyDown={handleTagKeyDown}
+            />
+            <button
+              type='button'
+              className='text-btn'
+              onClick={saveDiscoveryTag}
+              disabled={tagInvalid || normalizedTagDraft === discoveryTag}
+            >
+              <FormattedMessage
+                id='deck.private_bluesky.save_discovery_tag'
+                defaultMessage='Save tag'
+              />
+            </button>
+          </div>
+          <div>
+            <FormattedMessage
+              id='deck.private_bluesky.content_tags'
+              defaultMessage='Posts and review samples use the hashtag column’s tag settings.'
+            />
+          </div>
+        </section>
       )}
+      <button
+        type='button'
+        className='button private-bluesky-review-link'
+        onClick={handleReview}
+      >
+        <FormattedMessage
+          id='deck.management.open'
+          defaultMessage='Open feed management'
+        />
+        {enabled && pending !== undefined && (
+          <span>{pending.toLocaleString()}</span>
+        )}
+      </button>
     </>
   );
 };

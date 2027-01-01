@@ -121,7 +121,7 @@ class PrivateBlueskyDiscoveryService < BaseService
       candidate.update!(handle: author['handle'].to_s, display_name: author['displayName'].to_s,
                         avatar_url: PrivateBlueskyFeed.image_url(author['avatar']), last_post_at: published_at)
     end
-    images = image_views(post['embed'])
+    images = PrivateBlueskyFeed.image_views(post['embed'])
     evidence = candidate.private_bluesky_candidate_posts.find_or_initialize_by(uri: post['uri'])
     if images.present?
       evidence.update!(published_at: published_at, images: images, tags: tags)
@@ -139,27 +139,6 @@ class PrivateBlueskyDiscoveryService < BaseService
     Time.iso8601(value.to_s)
   rescue ArgumentError
     nil
-  end
-
-  def image_views(embed)
-    return [] unless embed.is_a?(Hash)
-
-    embed = embed['media'] if embed['$type'] == 'app.bsky.embed.recordWithMedia#view'
-    return [] unless embed.is_a?(Hash)
-
-    images = case embed['$type']
-             when 'app.bsky.embed.images#view'
-               Array(embed['images']).take(4)
-             when 'app.bsky.embed.gallery#view'
-               Array(embed['items']).select { |item| item['$type'] == 'app.bsky.embed.gallery#viewImage' }.take(20)
-             else
-               []
-             end
-    images.filter_map do |image|
-      full = PrivateBlueskyFeed.image_url(image['fullsize'])
-      thumb = PrivateBlueskyFeed.image_url(image['thumb'] || image['thumbnail'])
-      { url: full, preview: thumb, description: image['alt'].to_s } if full && thumb
-    end
   end
 
   def prune

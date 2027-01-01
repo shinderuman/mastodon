@@ -32,7 +32,7 @@ class PrivateBlueskyCandidate < ApplicationRecord
         source.import_since = 7.days.ago
         source.backfill_complete = true
       end
-      source.update!(handle: handle, display_name: display_name, avatar_url: avatar_url, active: true)
+      source.update!(handle: handle, display_name: display_name, avatar_url: avatar_url, active: true, feed_retry_at: nil)
       update!(state: 'followed', deferred_at: nil, review_tier: nil)
     end
   end

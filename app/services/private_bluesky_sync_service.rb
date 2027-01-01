@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class PrivateBlueskySyncService < BaseService
+  class ProfileUnavailable < Mastodon::ValidationError; end
+
   API = 'https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed'
   OMIT_LABELS = %w(!hide !no-unauthenticated).freeze
   SENSITIVE_LABELS = %w(porn sexual nudity graphic-media).freeze
@@ -44,6 +46,7 @@ class PrivateBlueskySyncService < BaseService
     uri = Addressable::URI.parse(API)
     uri.query_values = { actor: @source.did, limit: 100, filter: 'posts_no_replies', cursor: cursor }.compact
     PrivateBlueskyApi.get(uri) do |response|
+      raise ProfileUnavailable, 'HTTP 400 Bad Request: Profile not found' if PrivateBlueskyApi.profile_unavailable?(response)
       raise Mastodon::UnexpectedResponseError, response unless response.code == 200
 
       JSON.parse(response.body.to_s)

@@ -26,6 +26,22 @@ RSpec.describe PrivateBlueskySyncWorker do
     expect(second.reload.last_polled_at).to be_present
   end
 
+  it 'pauses only the unavailable profile for a day and keeps the other sources polling' do
+    allow(FollowReviewSamples).to receive(:take_bluesky).and_return(nil)
+    allow(PrivateBlueskyApi).to receive(:claim_feed_slot).and_return(true)
+    allow(PrivateBlueskySyncService).to receive(:new).and_return(service)
+    allow(service).to receive(:call).with(first, backfill: false).and_raise(PrivateBlueskySyncService::ProfileUnavailable, 'Profile not found')
+    allow(FeedApiErrorNotificationWorker).to receive(:report)
+
+    3.times { described_class.new.perform }
+
+    expect(service).to have_received(:call).with(first, backfill: false).once
+    expect(service).to have_received(:call).with(second, backfill: false).twice
+    expect(first.reload.feed_retry_at).to be_within(2.seconds).of(1.day.from_now)
+    expect(first).to be_active
+    expect(FeedApiErrorNotificationWorker).to have_received(:report).once
+  end
+
   it 'uses a shared slot for a queued review and resumes the regular feed on the next slot' do
     sample = [123, 'request-id', nil, 1, true, 0]
     review_worker = instance_double(FollowReviewSampleWorker, perform_bluesky: nil)

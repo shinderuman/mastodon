@@ -22,6 +22,19 @@ module PrivateBlueskyApi
     !cooling_down? && with_redis { |redis| redis.set(SLOT_KEY, '1', nx: true, ex: 10) }
   end
 
+  def feed_slot_seconds
+    with_redis { |redis| redis.ttl(SLOT_KEY) }
+  end
+
+  def profile_unavailable?(response)
+    return false unless response.code == 400
+
+    error = JSON.parse(response.body.to_s)
+    error.is_a?(Hash) && error['error'] == 'InvalidRequest' && error['message'].to_s.casecmp?('Profile not found')
+  rescue JSON::ParserError
+    false
+  end
+
   def get(uri)
     FeedApiErrorNotificationWorker.with_request(:get, uri) do
       raise Mastodon::ValidationError, 'Bluesky API is temporarily rate limited' if cooling_down?

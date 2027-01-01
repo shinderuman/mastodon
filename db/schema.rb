@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2027_01_01_161500) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_201500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1206,6 +1206,7 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_161500) do
     t.datetime "last_polled_at"
     t.string "recent_cursor"
     t.datetime "updated_at", null: false
+    t.datetime "feed_retry_at"
     t.index ["account_id", "did"], name: "index_private_bluesky_sources_on_account_id_and_did", unique: true
     t.index ["account_id"], name: "index_private_bluesky_sources_on_account_id"
   end

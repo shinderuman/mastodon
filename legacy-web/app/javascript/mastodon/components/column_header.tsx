@@ -119,7 +119,7 @@ const settingsTabs = defineMessages({
   layout: { id: 'deck.settings.layout', defaultMessage: 'Layout' },
   display: { id: 'deck.settings.display', defaultMessage: 'Display' },
   bluesky: { id: 'deck.settings.bluesky', defaultMessage: 'Bluesky' },
-  discovery: { id: 'deck.settings.discovery', defaultMessage: 'Auto-follow' },
+  discovery: { id: 'deck.settings.discovery', defaultMessage: 'Follow Bot' },
 });
 
 export const ColumnHeader: React.FC<Props> = ({
@@ -376,7 +376,7 @@ export const ColumnHeader: React.FC<Props> = ({
           hidden={activeSettingsTab !== 'bluesky'}
         >
           <div className='deck-column-settings'>
-            <PrivateBlueskySettings />
+            <PrivateBlueskySettings columnUuid={deck.uuid} />
           </div>
         </div>
       )}

@@ -114,4 +114,36 @@ RSpec.describe TagDiscoveryReviewSampleService do
       expect(remote.reload.review_profile['source_id']).to eq('cached-id')
     end
   end
+
+  context 'when the candidate is a Bluesky account bridged to the Fediverse' do
+    let(:handle) { 'artist.bsky.social' }
+    let(:did) { 'did:plc:mfnlko5bbxt7f4rqd2f5b3ax' }
+    let(:bridge) { config.accounts_for_following.create!(tag_discovery_config: config, acct: "#{handle}@bsky.brid.gy", source_host: 'misskey.io') }
+
+    def bridge_entry(key, tags)
+      { 'post' => { 'uri' => "at://#{did}/app.bsky.feed.post/#{key}", 'author' => { 'did' => did, 'handle' => handle, 'displayName' => 'Artist' },
+                    'record' => { '$type' => 'app.bsky.feed.post', 'createdAt' => 1.hour.ago.iso8601, 'tags' => tags },
+                    'embed' => { '$type' => 'app.bsky.embed.images#view', 'images' => [{ 'thumb' => "https://cdn.bsky.app/thumb/#{key}", 'fullsize' => "https://cdn.bsky.app/full/#{key}" }] } } }
+    end
+
+    it 'reads the public Bluesky feed in the shared slot and deduplicates bridged posts by their ActivityPub URI' do
+      existing_uri = "https://bsky.brid.gy/convert/ap/at://#{did}/app.bsky.feed.post/existing"
+      bridge.tag_discovery_review_posts.create!(uri: existing_uri, url: 'https://fed.brid.gy/r/https://example.com', published_at: 2.hours.ago, tags: %w(aiイラスト art))
+      allow(PrivateBlueskyApi).to receive(:claim_feed_slot).and_return(true)
+      request = stub_request(:get, PrivateBlueskySyncService::API)
+        .with(query: { actor: handle, limit: 100, filter: 'posts_no_replies' })
+        .to_return(status: 200, body: { feed: [bridge_entry('existing', %w(aiイラスト art)), bridge_entry('new', %w(aiイラスト art)), bridge_entry('excluded', %w(aiイラスト art excluded))], cursor: 'next' }.to_json)
+
+      expect(described_class.new.supplement(bridge, manual: true)).to eq('bluesky:next')
+      expect(request).to have_been_requested.once
+      expect(bridge.reload.review_profile).to include('source_kind' => 'bluesky', 'source_id' => did)
+      expect(bridge.tag_discovery_review_posts.count).to eq(2)
+      expect(bridge.tag_discovery_review_posts.find_by!(uri: existing_uri).images).to include(a_hash_including('url' => 'https://cdn.bsky.app/full/existing'))
+    end
+
+    it 'waits for the shared Bluesky slot instead of making another upstream request' do
+      allow(PrivateBlueskyApi).to receive_messages(claim_feed_slot: false, feed_slot_seconds: -2)
+      expect { described_class.new.supplement(bridge, manual: true) }.to raise_error(TagDiscoveryRateLimit::CoolingDown)
+    end
+  end
 end

@@ -1,0 +1,76 @@
+import { configureStore } from '@reduxjs/toolkit';
+import { Provider } from 'react-redux';
+
+import { fireEvent, render, screen, waitFor } from '@/testing/rendering';
+
+import PrivateBlueskyCandidates from '../index';
+
+const requests = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn(), unhide: vi.fn() }));
+
+vi.mock('mastodon/api', async (importOriginal) => ({
+  ...await importOriginal(),
+  default: () => requests,
+}));
+vi.mock('mastodon/initial_state', async (importOriginal) => ({
+  ...await importOriginal(),
+  privateBlueskyFeed: true,
+  tagDiscovery: true,
+}));
+vi.mock('mastodon/actions/private_bluesky', async (importOriginal) => ({
+  ...await importOriginal(),
+  fetchPrivateBlueskyPosts: () => ({ type: 'TEST_REFRESH' }),
+  setPrivateBlueskyPostHidden: (id, hidden) => async () => requests.unhide(id, hidden),
+}));
+vi.mock('mastodon/components/column_header', () => ({ ColumnHeader: ({ title }) => <header>{title}</header> }));
+vi.mock('@unhead/react/helmet', () => ({ Helmet: () => null }));
+
+const configPath = '/api/web/tag_discovery/test-column';
+const blueskyPath = '/api/web/private_bluesky';
+const record = { id: '20', acct: 'artist@example.com', display_name: 'Artist', profile_url: 'https://example.com/@artist', followed_at: '2026-12-30T12:00:00Z', updated_at: '2026-12-30T12:00:00Z', excluded: false };
+const reviewPage = items => ({ items, counts: { pending: 0, deferred: 0, followed: items.length, excluded: 0 }, tier_counts: { deferred: {}, excluded: {} }, total: items.length, next_offset: null, collecting: false, background_sampling: false });
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  HTMLElement.prototype.scrollTo = vi.fn();
+  requests.get.mockImplementation(async (path, options) => {
+    if (path === '/api/web/tag_discovery') return { data: { items: [{ column_uuid:'test-column', tag:'StabilityAI', follow_account:'follow_bot' }] } };
+    if (path === `${configPath}/history`) return { data: { items:[record], next_id: null } };
+    if (path === `${configPath}/exclusions`) return { data: { items:[{ ...record, excluded: true, review_tier: 1 }], next_id:null } };
+    if (path === `${blueskyPath}/hidden`) return { data: { items:[{ id:'private-bluesky-4', handle:'artist.bsky.social', text:'Hidden sample', url:'https://bsky.app/profile/artist.bsky.social/post/123', hidden_at:'2026-12-30T12:00:00Z' }], next_id:null } };
+    if (options?.params?.candidate_id === '21') return { data: reviewPage([{ id:'21', did:'did:plc:example', handle:'newartist.bsky.social', display_name:'New Artist', image_count:0, posts:[] }]) };
+    return { data: reviewPage([]) };
+  });
+  requests.post.mockImplementation(async path => ({ data: path.endsWith('/exclusions') ? { ...record, excluded:true, review_tier:1 } : { sources:[], candidate_id:'21' } }));
+  requests.delete.mockResolvedValue({});
+  requests.unhide.mockResolvedValue(true);
+});
+
+it('switches providers and management views, changes exclusions, restores a hidden post, then opens the manually added account', async () => {
+  const store = configureStore({ reducer: () => ({}) });
+  render(<Provider store={store}><PrivateBlueskyCandidates params={{ columnUuid:'test-column' }} initialProvider='bluesky' /></Provider>);
+  await screen.findByRole('button', { name:'Add account' });
+  fireEvent.click(screen.getByRole('button', { name:/Follow Bot/ }));
+  fireEvent.click(screen.getByRole('button', { name:'Follow history' }));
+  await screen.findByText('@artist@example.com');
+  fireEvent.click(screen.getByRole('button', { name:'Exclude', exact:true }));
+  await waitFor(() => expect(requests.post).toHaveBeenCalledWith(`${configPath}/exclusions`, { acct:record.acct }));
+  await waitFor(() => expect(screen.getByRole('button', { name:'Exclude', exact:true }).disabled).toBe(true));
+  fireEvent.click(screen.getByRole('button', { name:'Excluded accounts' }));
+  fireEvent.click(await screen.findByRole('button', { name:'Undo exclusion' }));
+  await waitFor(() => expect(requests.delete).toHaveBeenCalledWith(`${configPath}/exclusions/20`));
+
+  fireEvent.click(screen.getByRole('button', { name:'Bluesky' }));
+  fireEvent.click(screen.getByRole('button', { name:'Hidden Bluesky posts' }));
+  await screen.findByText('Hidden sample');
+  fireEvent.click(screen.getByRole('button', { name:'Show this Bluesky post' }));
+  await waitFor(() => expect(requests.unhide).toHaveBeenCalledWith('private-bluesky-4', false));
+  await screen.findByText('No hidden posts');
+
+  fireEvent.click(screen.getByRole('button', { name:'Follow review' }));
+  const input = await screen.findByRole('textbox', { name:'Bluesky handle' });
+  fireEvent.change(input, { target: { value:'https://bsky.app/profile/newartist.bsky.social' } });
+  fireEvent.click(screen.getByRole('button', { name:'Add account' }));
+  await screen.findByText('New Artist');
+  expect(requests.post).toHaveBeenCalledWith(`${blueskyPath}/sources`, { handle:'https://bsky.app/profile/newartist.bsky.social', include_candidate:true });
+  expect(requests.get).toHaveBeenCalledWith(`${blueskyPath}/candidates`, expect.objectContaining({ params:expect.objectContaining({ state:'followed', candidate_id:'21' }) }));
+});

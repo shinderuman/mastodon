@@ -26,6 +26,11 @@ RSpec.describe PrivateBlueskySyncService do
     expect(source.reload.backfill_cursor).to eq('next')
   end
 
+  it 'distinguishes an unavailable profile from other bad requests' do
+    stub_request(:get, described_class::API).with(query: { actor: source.did, limit: 100, filter: 'posts_no_replies' }).to_return(status: 400, body: { error: 'InvalidRequest', message: 'Profile not found' }.to_json)
+    expect { described_class.new.call(source) }.to raise_error(described_class::ProfileUnavailable, /Profile not found/)
+  end
+
   it 'imports the configured column tags and respects required and excluded tags' do
     columns = [
       { 'id' => 'HASHTAG', 'params' => { 'id' => 'StabilityAI', 'tags' => { 'any' => [{ 'value' => 'AI絵' }], 'all' => [{ 'value' => 'イラスト' }], 'none' => [{ 'value' => 'cats' }] } } },

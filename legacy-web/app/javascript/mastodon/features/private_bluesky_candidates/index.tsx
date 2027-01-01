@@ -27,8 +27,17 @@ import { privateBlueskyFeed, tagDiscovery } from 'mastodon/initial_state';
 import type { privateBlueskySources } from 'mastodon/initial_state';
 import { useAppDispatch } from 'mastodon/store';
 
-import type { DeckReviewTab } from '../ui/util/deck_context';
+import type {
+  DeckReviewProvider,
+  DeckReviewTab,
+} from '../ui/util/deck_context';
 import { getOurtImages } from '../ui/util/ourt_ai';
+
+import {
+  BlueskyManualAdd,
+  FollowBotRecords,
+  HiddenBlueskyPosts,
+} from './feed_management_records';
 
 type State = DeckReviewTab;
 type Decision = 'approve' | 'exclude' | 'defer';
@@ -120,14 +129,6 @@ interface CandidatePage {
 
 const states: State[] = ['pending', 'deferred', 'followed', 'excluded'];
 const messages = defineMessages({
-  heading: {
-    id: 'deck.private_bluesky.review_heading',
-    defaultMessage: 'Bluesky follow candidates',
-  },
-  tagHeading: {
-    id: 'deck.discovery.review_heading',
-    defaultMessage: 'Follow Bot review candidates',
-  },
   tagApproved: { id: 'deck.discovery.approved', defaultMessage: 'Approved' },
   tagApprove: {
     id: 'deck.discovery.approve',
@@ -339,17 +340,13 @@ function useOurtReviewPosts(
   return { posts: resolvedPosts, loaded };
 }
 
-const PrivateBlueskyCandidates: React.FC<{
-  multiColumn?: boolean;
-  params?: { columnUuid?: string };
+const CandidateReview: React.FC<{
+  columnUuid?: string;
   initialTab?: State;
-  onClose?: () => void;
-}> = ({ multiColumn, params, initialTab, onClose }) => {
+}> = ({ columnUuid, initialTab }) => {
   const intl = useIntl();
   const dispatch = useAppDispatch();
-  const column = useRef<ColumnRef>(null);
   const body = useRef<HTMLDivElement>(null);
-  const columnUuid = params?.columnUuid;
   const tagReview = !!columnUuid;
   const authorized = tagReview ? tagDiscovery : privateBlueskyFeed;
   const endpoint = columnUuid
@@ -610,19 +607,6 @@ const PrivateBlueskyCandidates: React.FC<{
   ]);
 
   useEffect(() => {
-    if (!multiColumn) return;
-    const frame = requestAnimationFrame(() => {
-      column.current?.node?.scrollIntoView({
-        block: 'nearest',
-        inline: 'start',
-      });
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-    };
-  }, [multiColumn]);
-
-  useEffect(() => {
     if (!authorized) return;
     const controller = new AbortController();
     setLoading(true);
@@ -861,9 +845,15 @@ const PrivateBlueskyCandidates: React.FC<{
     setData(undefined);
   }, [pageSize]);
 
-  const heading = intl.formatMessage(
-    tagReview ? messages.tagHeading : messages.heading,
-  );
+  const handleAdded = useCallback((candidateId: string) => {
+    setTab('followed');
+    setTier(undefined);
+    setView('detail');
+    setSelectedId(candidateId);
+    setOffset(0);
+    setData(undefined);
+    setRevision((value) => value + 1);
+  }, []);
   const previewImage = preview?.post.images[preview.index];
   const relationshipLabel = (item: Candidate) => {
     if (item.relationship === 'following')
@@ -879,18 +869,7 @@ const PrivateBlueskyCandidates: React.FC<{
   };
 
   return (
-    <Column
-      ref={column}
-      className='private-bluesky-review'
-      label={heading}
-      bindToDocument={!multiColumn}
-    >
-      <ColumnHeader
-        title={heading}
-        showBackButton
-        multiColumn={multiColumn}
-        onClose={onClose}
-      />
+    <div className='feed-management__review-content'>
       <div ref={body} className='scrollable private-bluesky-review__body'>
         {authorized && (
           <>
@@ -917,6 +896,13 @@ const PrivateBlueskyCandidates: React.FC<{
                 </button>
               ))}
             </div>
+            {!tagReview && (
+              <BlueskyManualAdd
+                onAdded={handleAdded}
+                disabled={busy}
+                onBusyChange={setBusy}
+              />
+            )}
             <div className='private-bluesky-review__toolbar private-bluesky-review__toolbar--review'>
               {data?.collecting && !candidate && (
                 <span>
@@ -1301,7 +1287,11 @@ const PrivateBlueskyCandidates: React.FC<{
                     </p>
                   )}
                   <span className='private-bluesky-review__tag'>
-                    {tagReview ? candidate.source_host : candidate.discovery_tag ? `#${candidate.discovery_tag}` : 'Bluesky'}
+                    {tagReview
+                      ? candidate.source_host
+                      : candidate.discovery_tag
+                        ? `#${candidate.discovery_tag}`
+                        : 'Bluesky'}
                   </span>
                   {tagReview && relationshipLabel(candidate) && (
                     <p className='private-bluesky-review__activity'>
@@ -1555,6 +1545,294 @@ const PrivateBlueskyCandidates: React.FC<{
           </>
         )}
       </div>
+    </div>
+  );
+};
+
+type ManagementSection = 'review' | 'history' | 'exclusions' | 'hidden';
+
+interface DiscoveryConfiguration {
+  column_uuid: string;
+  tag: string | null;
+  follow_account: string;
+}
+
+const PrivateBlueskyCandidates: React.FC<{
+  multiColumn?: boolean;
+  params?: { columnUuid?: string };
+  initialTab?: State;
+  initialProvider?: DeckReviewProvider;
+  onClose?: () => void;
+}> = ({ multiColumn, params, initialTab, initialProvider, onClose }) => {
+  const intl = useIntl();
+  const dispatch = useAppDispatch();
+  const column = useRef<ColumnRef>(null);
+  const { search } = useLocation();
+  const requestedColumn =
+    params?.columnUuid ??
+    new URLSearchParams(search).get('column_uuid') ??
+    undefined;
+  const [provider, setProvider] = useState<DeckReviewProvider>(
+    initialProvider ?? (params?.columnUuid ? 'follow' : 'bluesky'),
+  );
+  const [section, setSection] = useState<ManagementSection>('review');
+  const [reviewTab, setReviewTab] = useState<State | undefined>(initialTab);
+  const [configurations, setConfigurations] = useState<
+    DiscoveryConfiguration[]
+  >([]);
+  const [columnUuid, setColumnUuid] = useState(requestedColumn);
+  const [loading, setLoading] = useState(tagDiscovery);
+  const [configError, setConfigError] = useState(false);
+  const [configRevision, setConfigRevision] = useState(0);
+  const heading = intl.formatMessage({
+    id: 'deck.management.title',
+    defaultMessage: 'Feed management',
+  });
+
+  useEffect(() => {
+    if (!multiColumn) return;
+    const frame = requestAnimationFrame(() => {
+      column.current?.node?.scrollIntoView({
+        block: 'nearest',
+        inline: 'start',
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [multiColumn]);
+
+  useEffect(() => {
+    if (!tagDiscovery) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setConfigError(false);
+    const load = async () => {
+      try {
+        const { data } = await api().get<{ items: DiscoveryConfiguration[] }>(
+          '/api/web/tag_discovery',
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        setConfigurations(data.items);
+        setColumnUuid(
+          (current) =>
+            data.items.find((item) => item.column_uuid === current)
+              ?.column_uuid ??
+            data.items.find((item) => item.tag?.toLowerCase() === 'stabilityai')
+              ?.column_uuid ??
+            data.items[0]?.column_uuid,
+        );
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setConfigError(true);
+        dispatch(showAlertForError(error));
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      controller.abort();
+    };
+  }, [configRevision, dispatch]);
+
+  const changeProvider = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      setProvider(event.currentTarget.value as DeckReviewProvider);
+      setSection('review');
+      setReviewTab('pending');
+    },
+    [],
+  );
+  const changeSection = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      setSection(event.currentTarget.value as ManagementSection);
+    },
+    [],
+  );
+  const changeConfiguration = useCallback(
+    (event: React.ChangeEvent<HTMLSelectElement>) => {
+      setColumnUuid(event.target.value);
+      setReviewTab('pending');
+    },
+    [],
+  );
+  const retryConfigurations = useCallback(() => {
+    setConfigRevision((value) => value + 1);
+  }, []);
+  const follow = provider === 'follow';
+  const authorized = follow ? tagDiscovery : privateBlueskyFeed;
+
+  return (
+    <Column
+      ref={column}
+      className='private-bluesky-review feed-management'
+      label={heading}
+      bindToDocument={!multiColumn}
+    >
+      <ColumnHeader
+        title={heading}
+        showBackButton
+        multiColumn={multiColumn}
+        onClose={onClose}
+      />
+      <div
+        className='feed-management__providers'
+        role='group'
+        aria-label={heading}
+      >
+        {tagDiscovery && (
+          <button
+            type='button'
+            value='follow'
+            aria-label='Follow Bot'
+            aria-pressed={follow}
+            onClick={changeProvider}
+          >
+            <strong>Follow Bot</strong>
+            <small>Fediverse</small>
+          </button>
+        )}
+        {privateBlueskyFeed && (
+          <button
+            type='button'
+            value='bluesky'
+            aria-label='Bluesky'
+            aria-pressed={!follow}
+            onClick={changeProvider}
+          >
+            <strong>Bluesky</strong>
+            <small>
+              <FormattedMessage
+                id='deck.management.registered_accounts'
+                defaultMessage='Registered accounts'
+              />
+            </small>
+          </button>
+        )}
+      </div>
+      {authorized && (
+        <>
+          {follow && configurations.length > 1 && (
+            <div className='feed-management__configuration'>
+              <label>
+                <FormattedMessage
+                  id='deck.management.configuration'
+                  defaultMessage='Follow Bot configuration'
+                />{' '}
+                <select value={columnUuid ?? ''} onChange={changeConfiguration}>
+                  {configurations.map((config) => (
+                    <option key={config.column_uuid} value={config.column_uuid}>
+                      {config.tag ? `#${config.tag} · ` : ''}@
+                      {config.follow_account}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+          <div
+            className='deck-settings-tabs feed-management__sections'
+            role='group'
+            aria-label={heading}
+          >
+            <button
+              type='button'
+              value='review'
+              aria-pressed={section === 'review'}
+              onClick={changeSection}
+            >
+              <FormattedMessage
+                id='deck.management.review'
+                defaultMessage='Follow review'
+              />
+            </button>
+            {follow ? (
+              <>
+                <button
+                  type='button'
+                  value='history'
+                  aria-pressed={section === 'history'}
+                  onClick={changeSection}
+                >
+                  <FormattedMessage
+                    id='deck.discovery.history'
+                    defaultMessage='Follow history'
+                  />
+                </button>
+                <button
+                  type='button'
+                  value='exclusions'
+                  aria-pressed={section === 'exclusions'}
+                  onClick={changeSection}
+                >
+                  <FormattedMessage
+                    id='deck.discovery.exclusions'
+                    defaultMessage='Excluded accounts'
+                  />
+                </button>
+              </>
+            ) : (
+              <button
+                type='button'
+                value='hidden'
+                aria-pressed={section === 'hidden'}
+                onClick={changeSection}
+              >
+                <FormattedMessage
+                  id='deck.private_bluesky.hidden_posts'
+                  defaultMessage='Hidden Bluesky posts'
+                />
+              </button>
+            )}
+          </div>
+          {follow && loading ? (
+            <div className='empty-column-indicator'>
+              <FormattedMessage
+                id='loading_indicator.label'
+                defaultMessage='Loading…'
+              />
+            </div>
+          ) : follow && configError ? (
+            <div className='empty-column-indicator'>
+              <button
+                type='button'
+                className='button button-secondary'
+                onClick={retryConfigurations}
+              >
+                <FormattedMessage
+                  id='deck.discovery.retry'
+                  defaultMessage='Retry'
+                />
+              </button>
+            </div>
+          ) : follow && !columnUuid ? (
+            <div className='empty-column-indicator'>
+              <FormattedMessage
+                id='deck.management.no_configuration'
+                defaultMessage='Save a Follow Bot configuration in a hashtag column first.'
+              />
+            </div>
+          ) : section === 'review' ? (
+            <CandidateReview
+              key={follow ? columnUuid : 'bluesky'}
+              columnUuid={follow ? columnUuid : undefined}
+              initialTab={reviewTab}
+            />
+          ) : follow &&
+            columnUuid &&
+            (section === 'history' || section === 'exclusions') ? (
+            <FollowBotRecords
+              key={`${columnUuid}:${section}`}
+              columnUuid={columnUuid}
+              view={section}
+            />
+          ) : !follow && section === 'hidden' ? (
+            <HiddenBlueskyPosts />
+          ) : null}
+        </>
+      )}
       <Helmet>
         <title>{heading}</title>
         <meta name='robots' content='noindex' />

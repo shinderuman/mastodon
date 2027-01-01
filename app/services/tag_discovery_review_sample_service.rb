@@ -1,10 +1,15 @@
 # frozen_string_literal: true
 
 class TagDiscoveryReviewSampleService < BaseService
+  include Redisable
+  include Lockable
+
   class Unavailable < Mastodon::ValidationError; end
 
   UNAVAILABLE_CODES = [401, 403, 404, 410].freeze
   SUPPORTED_KINDS = %w(mastodon misskey).freeze
+  BRIDGE_HOST = 'bsky.brid.gy'
+  BRIDGE_CURSOR_PREFIX = 'bluesky:'
 
   def self.public_url(value)
     return unless value.is_a?(String)
@@ -23,12 +28,20 @@ class TagDiscoveryReviewSampleService < BaseService
     return finish(record, conditions) unless conditions&.dig(:any)&.present?
 
     started_at = record.review_sample_started_at || Time.current
-    endpoint, posts, cursor = sample_page(record, cursor: record.review_sample_cursor, refresh_profile: record.review_sample_started_at.nil?)
-    return unless record.reload.review_pending?
+    cursor = record.review_sample_cursor
+    if bluesky_bridge?(record)
+      result = sample_bridge_page(record, conditions, cursor: cursor, pending_only: true)
+      return unless result
 
-    posts.each { |entry| capture_post(record, endpoint, entry, conditions) }
-    dates = posts.filter_map { |post| post_date(endpoint, post) }
-    next_cursor = posts.last&.fetch('id', nil)
+      dates, next_cursor = result
+    else
+      endpoint, posts, cursor = sample_page(record, cursor: cursor, refresh_profile: record.review_sample_started_at.nil?)
+      return unless record.reload.review_pending?
+
+      posts.each { |entry| capture_post(record, endpoint, entry, conditions) }
+      dates = posts.filter_map { |post| post_date(endpoint, post) }
+      next_cursor = posts.last&.fetch('id', nil)
+    end
     if next_cursor.blank? || next_cursor == cursor || (dates.present? && dates.max < started_at - 7.days)
       finish(record, conditions)
     else
@@ -109,17 +122,110 @@ class TagDiscoveryReviewSampleService < BaseService
     count = samples.sum(Arel.sql('GREATEST(jsonb_array_length(images), CASE WHEN ourt_image_id IS NOT NULL THEN 1 ELSE 0 END)'))
     return if count >= 5 && !manual
 
-    endpoint, posts, cursor = sample_page(record, cursor: cursor, refresh_profile: cursor.nil?) do |phase, url|
-      yield phase, url, false if block_given?
+    if bluesky_bridge?(record)
+      yield 'fetching_posts', PrivateBlueskySyncService::API, false if block_given?
+      _, next_cursor = sample_bridge_page(record, conditions, cursor: cursor)
+    else
+      endpoint, posts, cursor = sample_page(record, cursor: cursor, refresh_profile: cursor.nil?) do |phase, url|
+        yield phase, url, false if block_given?
+      end
+      posts.each { |entry| capture_post(record, endpoint, entry, conditions) }
+      next_cursor = posts.last&.fetch('id', nil)
     end
-
-    posts.each { |entry| capture_post(record, endpoint, entry, conditions) }
-    next_cursor = posts.last&.fetch('id', nil)
     count = samples.sum(Arel.sql('GREATEST(jsonb_array_length(images), CASE WHEN ourt_image_id IS NOT NULL THEN 1 ELSE 0 END)'))
     next_cursor if next_cursor != cursor && (manual || count < 5)
   end
 
   private
+
+  def bluesky_bridge?(record)
+    handle, domain = record.acct.split('@', 2)
+    domain == BRIDGE_HOST && handle&.match?(PrivateBlueskySourceService::HANDLE_PATTERN)
+  end
+
+  # Bridgy exposes ActivityPub, but does not implement Mastodon/Misskey's
+  # account API. Read the public Bluesky feed using the same rate-limited slot
+  # as regular Bluesky synchronization, preserving the bridged post identity.
+  def sample_bridge_page(record, conditions, cursor:, pending_only: false)
+    handle = record.acct.split('@', 2).first
+    saved = record.review_profile
+    did = saved['source_id'] if saved['source_kind'] == 'bluesky' && saved['source_id'].to_s.match?(PrivateBlueskyFeed::DID_PATTERN)
+    actor = did || handle
+    cursor = cursor&.start_with?(BRIDGE_CURSOR_PREFIX) ? cursor.delete_prefix(BRIDGE_CURSOR_PREFIX) : nil
+    uri = Addressable::URI.parse(PrivateBlueskySyncService::API)
+    uri.query_values = { actor: actor, limit: 100, filter: 'posts_no_replies', cursor: cursor }.compact
+    page = nil
+    with_redis_lock('private_bluesky:shared_sync', raise_on_failure: false) do
+      claim_bridge_slot!
+
+      page = PrivateBlueskyApi.get(uri) do |response|
+        raise TagDiscoveryRateLimit::CoolingDown, [PrivateBlueskyApi.cooldown_seconds, 10].max if response.code == 429
+        raise Unavailable, "Bluesky profile not found for #{record.acct}" if PrivateBlueskyApi.profile_unavailable?(response)
+        raise Mastodon::UnexpectedResponseError, response unless response.code == 200
+
+        JSON.parse(response.body.to_s)
+      end
+    end
+    raise TagDiscoveryRateLimit::CoolingDown, 10 unless page
+    return if pending_only && !record.reload.review_pending?
+
+    dates = page.fetch('feed').filter_map { |entry| capture_bridge_post(record, entry, conditions, actor) }
+    next_cursor = page['cursor'].presence
+    [dates, next_cursor && "#{BRIDGE_CURSOR_PREFIX}#{next_cursor}"]
+  end
+
+  # The regular scheduler runs every ten seconds. While holding its shared
+  # lock, wait for the previous slot to expire so a bridged review cannot be
+  # starved by the regular feed job, without increasing the request rate.
+  def claim_bridge_slot!
+    return if PrivateBlueskyApi.claim_feed_slot
+
+    remaining = PrivateBlueskyApi.feed_slot_seconds
+    if remaining.between?(0, 10) && !PrivateBlueskyApi.cooling_down?
+      sleep(remaining + 1)
+      return if PrivateBlueskyApi.claim_feed_slot
+    end
+
+    raise TagDiscoveryRateLimit::CoolingDown, [PrivateBlueskyApi.cooldown_seconds, 10].max
+  end
+
+  def capture_bridge_post(record, entry, conditions, actor)
+    return unless entry.is_a?(Hash) && entry['post'].is_a?(Hash)
+
+    post = entry['post']
+    author = post['author']
+    return unless author.is_a?(Hash) && (author['did'] == actor || author['handle'].to_s.casecmp?(actor)) && !entry.dig('reason', '$type').to_s.end_with?('#reasonRepost')
+
+    did = author['did'].to_s
+    return unless did.match?(PrivateBlueskyFeed::DID_PATTERN)
+
+    match = post['uri'].to_s.match(%r{\Aat://#{Regexp.escape(did)}/app\.bsky\.feed\.post/([A-Za-z0-9._~:-]+)\z})
+    data = post['record']
+    return unless match && data.is_a?(Hash) && data['$type'] == 'app.bsky.feed.post'
+
+    labels = (Array(post['labels']) + Array(author['labels'])).reject { |label| label['neg'] }.pluck('val')
+    return if (labels & PrivateBlueskySyncService::OMIT_LABELS).present?
+
+    date = Time.iso8601(data['createdAt'])
+    return if date > Time.current
+
+    if record.review_profile['source_kind'] != 'bluesky' || record.review_profile['source_id'] != did
+      record.with_lock do
+        profile = record.review_profile.merge('source_host' => BRIDGE_HOST, 'source_kind' => 'bluesky', 'source_id' => did,
+                                             'display_name' => author['displayName'].to_s, 'avatar_url' => PrivateBlueskyFeed.image_url(author['avatar']))
+        record.update!(review_profile: profile)
+      end
+    end
+    tags = PrivateBlueskyFeed.record_tags(data)
+    if TagDiscoveryConfig.matching_tags?(tags, conditions)
+      url = "https://bsky.app/profile/#{did}/post/#{match[1]}"
+      ourt_image_id = TagDiscoveryEndpoint.ourt_image_id('misskey', { 'text' => data['text'] })
+      store_post(record, "https://#{BRIDGE_HOST}/convert/ap/#{post['uri']}", url, date, PrivateBlueskyFeed.image_views(post['embed']), tags, ourt_image_id)
+    end
+    date
+  rescue ArgumentError, TypeError
+    nil
+  end
 
   # The patrol source can return federated accounts whose remote cache has
   # already been removed. Use the author's own server for subsequent requests

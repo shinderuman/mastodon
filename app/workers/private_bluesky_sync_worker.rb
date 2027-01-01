@@ -45,6 +45,7 @@ class PrivateBlueskySyncWorker
       end
 
       sources = PrivateBlueskyFeed.sources(owner)
+      sources = sources.where(feed_retry_at: nil).or(sources.where(feed_retry_at: ..Time.current))
       backfill = with_redis { |redis| (redis.incr('private_bluesky:poll_sequence') % 4).zero? }
       source = sources.where(backfill_complete: false).order(Arel.sql('last_backfilled_at ASC NULLS FIRST'), :id).first if backfill
       backfill = source.present?
@@ -53,6 +54,10 @@ class PrivateBlueskySyncWorker
 
       begin
         PrivateBlueskySyncService.new.call(source, backfill: backfill)
+        source.update!(feed_retry_at: nil) if source.feed_retry_at.present?
+      rescue PrivateBlueskySyncService::ProfileUnavailable => e
+        source.update!(feed_retry_at: 1.day.from_now)
+        FeedApiErrorNotificationWorker.report('Bluesky アカウント取得不可（24時間後に再確認）', e, endpoint: PrivateBlueskySyncService::API, target: source.handle)
       rescue Mastodon::UnexpectedResponseError, Mastodon::ValidationError, JSON::ParserError, KeyError, *Mastodon::HTTP_CONNECTION_ERRORS => e
         Rails.logger.warn("Private Bluesky sync #{source.id}: #{e.class}")
         FeedApiErrorNotificationWorker.report("Bluesky 投稿取得エラー (#{source.handle})", e, endpoint: PrivateBlueskySyncService::API)

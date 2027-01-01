@@ -26,7 +26,7 @@ class PrivateBlueskySourceService < BaseService
       candidate = PrivateBlueskyCandidate.create_with(discovery_tag: nil).find_or_create_by!(account: account, did: did)
       candidate.with_lock do
         source = PrivateBlueskySource.find_or_initialize_by(account: account, did: did)
-        source.update!(active: true, handle: profile['handle'], display_name: profile['displayName'].to_s, avatar_url: PrivateBlueskyFeed.image_url(profile['avatar']))
+        source.update!(active: true, handle: profile['handle'], display_name: profile['displayName'].to_s, avatar_url: PrivateBlueskyFeed.image_url(profile['avatar']), feed_retry_at: nil)
         candidate.update!(state: 'followed', deferred_at: nil, review_tier: nil, handle: source.handle, display_name: source.display_name,
                           avatar_url: source.avatar_url, description: profile['description'].to_s, profile_checked_at: Time.current)
         source
@@ -45,7 +45,7 @@ class PrivateBlueskySourceService < BaseService
       uri = Addressable::URI.parse(handle)
       raise Mastodon::ValidationError, 'Invalid Bluesky profile URL' unless uri.host == 'bsky.app' && uri.userinfo.nil? && uri.query.nil? && uri.fragment.nil? && (uri.port.nil? || uri.port == 443)
 
-      handle = uri.path[%r{\A/profile/([^/]+)/?\z}, 1].to_s
+      handle = Addressable::URI.unencode_component(uri.path[%r{\A/profile/([^/]+)/?\z}, 1].to_s)
     end
     return handle if handle.match?(PrivateBlueskyFeed::DID_PATTERN)
 
