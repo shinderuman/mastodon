@@ -3,11 +3,19 @@ import { List as ImmutableList, fromJS } from 'immutable';
 import { PRIVATE_BLUESKY_FETCH_SUCCESS } from '../../../../actions/private_bluesky';
 import { TIMELINE_EXPAND_SUCCESS, TIMELINE_UPDATE, TIMELINE_LOAD_PENDING } from '../../../../actions/timelines';
 import timelines from '../../../../reducers/timelines';
-import { mergePrivateBlueskyTimeline, privateBlueskyPostId } from '../private_bluesky';
+import { matchesPrivateBlueskyColumnTags, mergePrivateBlueskyTimeline, privateBlueskyPostId } from '../private_bluesky';
 
 const snowflake = time => String(BigInt(Date.parse(time)) << BigInt(16));
 
 describe('private Bluesky timeline', () => {
+  it('applies the same configured inclusion, required, and exclusion tags as the hashtag column', () => {
+    const filters = { any: [{ value: 'AI絵' }], all: [{ value: 'イラスト' }], none: [{ value: 'cats' }] };
+    expect(matchesPrivateBlueskyColumnTags(['AI絵', 'イラスト'], 'StabilityAI', filters)).toBe(true);
+    expect(matchesPrivateBlueskyColumnTags(['StabilityAI', 'イラスト'], 'StabilityAI', filters)).toBe(true);
+    expect(matchesPrivateBlueskyColumnTags(['AI絵', 'イラスト', 'CATS'], 'StabilityAI', filters)).toBe(false);
+    expect(matchesPrivateBlueskyColumnTags(['AI絵'], 'StabilityAI', filters)).toBe(false);
+    expect(matchesPrivateBlueskyColumnTags(['AIイラスト', 'イラスト'], 'StabilityAI', filters)).toBe(false);
+  });
   it('uses the server timeline timestamp on reload while retaining native IDs and gap markers', () => {
     const newest = snowflake('2026-12-28T12:00:00Z');
     const middle = snowflake('2026-12-28T11:00:00Z');

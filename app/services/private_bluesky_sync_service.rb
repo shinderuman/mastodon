@@ -7,6 +7,7 @@ class PrivateBlueskySyncService < BaseService
 
   def call(source, backfill: false)
     @source = source
+    @conditions = PrivateBlueskyFeed.content_conditions(source.account)
     @cache_media_ids = []
     return if backfill && source.backfill_complete?
 
@@ -58,8 +59,11 @@ class PrivateBlueskySyncService < BaseService
     match = post['uri'].to_s.match(%r{\Aat://#{Regexp.escape(@source.did)}/app\.bsky\.feed\.post/([A-Za-z0-9._~:-]+)\z})
     return unless match
 
-    unless PrivateBlueskyFeed.ai_illustration_tagged?(record)
-      @source.private_bluesky_posts.where(uri: post['uri'], ai_illustration_tagged: true).update_all(ai_illustration_tagged: false, updated_at: Time.current)
+    tags = PrivateBlueskyFeed.record_tags(record)
+    ai_illustration_tagged = tags.include?(PrivateBlueskyFeed::LEGACY_TAG)
+    unless PrivateBlueskyFeed.matches_content?(tags, @conditions)
+      existing = @source.private_bluesky_posts.find_by(uri: post['uri'])
+      existing&.update!(tags: tags, ai_illustration_tagged: ai_illustration_tagged)
       return
     end
 
@@ -79,7 +83,8 @@ class PrivateBlueskySyncService < BaseService
       source_url: "https://bsky.app/profile/#{@source.did}/post/#{match[1]}",
       text: record['text'].to_s,
       published_at: published_at,
-      ai_illustration_tagged: true,
+      tags: tags,
+      ai_illustration_tagged: ai_illustration_tagged,
       sensitive: (labels & SENSITIVE_LABELS).present?
     )
     entry_record.save!

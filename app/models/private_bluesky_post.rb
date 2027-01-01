@@ -6,6 +6,14 @@ class PrivateBlueskyPost < ApplicationRecord
 
   scope :favourited, -> { where.not(favourited_at: nil) }
 
+  def self.matching_tags(conditions)
+    PrivateBlueskyFeed.matching_posts(all, conditions, "COALESCE(private_bluesky_posts.tags, CASE WHEN private_bluesky_posts.ai_illustration_tagged THEN ARRAY['aiイラスト']::varchar[] ELSE ARRAY[]::varchar[] END)")
+  end
+
+  def known_tags
+    tags || (ai_illustration_tagged? ? [PrivateBlueskyFeed::LEGACY_TAG] : [])
+  end
+
   def virtual_id
     "private-bluesky-#{id}"
   end

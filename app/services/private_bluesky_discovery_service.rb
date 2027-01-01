@@ -4,12 +4,14 @@ class PrivateBlueskyDiscoveryService < BaseService
   TAG = PrivateBlueskyFeed::AI_ILLUSTRATION_TAG
   FEED = 'at://did:plc:lyrmsmhhg7vzz4ghj44y5xzq/app.bsky.feed.generator/70a2798ff5f1'
   API = 'https://public.api.bsky.app/xrpc/app.bsky.feed.getFeed'
+  SEARCH_API = 'https://api.bsky.app/xrpc/app.bsky.feed.searchPosts'
   PROFILE_API = 'https://public.api.bsky.app/xrpc/app.bsky.actor.getProfiles'
   OVERLAP = 5.minutes
   OMIT_LABELS = PrivateBlueskySyncService::OMIT_LABELS
 
   def call(state, recent: false)
     @state = state
+    @discovery_tag = TagDiscoveryConfig.normalize_tags([state.discovery_tag]).first
     started_at = recent ? (state.recent_started_at || Time.current) : (state.backfill_started_at || Time.current)
     cutoff = if recent
                [state.last_recent_at - OVERLAP, 7.days.ago].max
@@ -17,8 +19,13 @@ class PrivateBlueskyDiscoveryService < BaseService
                started_at - 7.days
              end
     cursor = recent ? state.recent_cursor : state.backfill_cursor
-    page = fetch(API, { feed: FEED, limit: 100, cursor: cursor }.compact)
-    entries = page.fetch('feed')
+    if @discovery_tag == PrivateBlueskyFeed::LEGACY_TAG
+      page = fetch(API, { feed: FEED, limit: 100, cursor: cursor }.compact)
+      entries = page.fetch('feed')
+    else
+      page = fetch(SEARCH_API, { q: "##{state.discovery_tag}", tag: state.discovery_tag, sort: 'latest', limit: 100, cursor: cursor }.compact)
+      entries = page.fetch('posts').map { |post| { 'post' => post } }
+    end
     next_cursor = page['cursor'].presence
     dates = entries.filter_map { |entry| post_date(entry.dig('post', 'record', 'createdAt')) }
     raise Mastodon::ValidationError, 'Bluesky discovery cursor did not advance' if next_cursor.present? && next_cursor == cursor
@@ -40,10 +47,12 @@ class PrivateBlueskyDiscoveryService < BaseService
 
   # Fetch only the currently reviewed account, including older review samples.
   def supplement(candidate, cursor: nil, manual: false)
+    @state = nil
+    @conditions = PrivateBlueskyFeed.content_conditions(candidate.account)
     page = fetch(PrivateBlueskySyncService::API, { actor: candidate.did, limit: 100, filter: 'posts_no_replies', cursor: cursor }.compact)
     page.fetch('feed').each { |entry| import(entry, candidate: candidate, allow_older: true) }
     next_cursor = page['cursor'].presence
-    next_cursor if next_cursor != cursor && (manual || candidate.private_bluesky_candidate_posts.sum(Arel.sql('jsonb_array_length(images)')) < PrivateBlueskyCandidate::MIN_REVIEW_IMAGES)
+    next_cursor if next_cursor != cursor && (manual || candidate.private_bluesky_candidate_posts.matching_tags(@conditions).sum(Arel.sql('jsonb_array_length(images)')) < PrivateBlueskyCandidate::MIN_REVIEW_IMAGES)
   end
 
   def fetch_profiles(account)
@@ -82,7 +91,7 @@ class PrivateBlueskyDiscoveryService < BaseService
     record = post['record']
     author = post['author']
     return unless record.is_a?(Hash) && record['$type'] == 'app.bsky.feed.post' && author.is_a?(Hash)
-    return unless PrivateBlueskyFeed.ai_illustration_tagged?(record) && visible?(post) && visible?(author)
+    return unless visible?(post) && visible?(author)
 
     did = author['did'].to_s
     return unless did.match?(PrivateBlueskyFeed::DID_PATTERN)
@@ -92,11 +101,22 @@ class PrivateBlueskyDiscoveryService < BaseService
     published_at = post_date(record['createdAt'])
     return unless published_at && (allow_older || published_at >= 7.days.ago) && published_at <= Time.current
 
+    tags = PrivateBlueskyFeed.record_tags(record)
+    if candidate
+      unless PrivateBlueskyFeed.matches_content?(tags, @conditions)
+        candidate.private_bluesky_candidate_posts.find_by(uri: post['uri'])&.update!(tags: tags)
+        return
+      end
+    else
+      return unless tags.include?(@discovery_tag)
+    end
+
     candidate ||= PrivateBlueskyCandidate.find_by(account: @state.account, did: did)
     unless candidate
       existing_source = PrivateBlueskySource.find_by(account: @state.account, did: did)
-      candidate = existing_source ? PrivateBlueskyCandidate.for_source!(existing_source) : PrivateBlueskyCandidate.find_or_create_by!(account: @state.account, did: did)
+      candidate = existing_source ? PrivateBlueskyCandidate.for_source!(existing_source) : PrivateBlueskyCandidate.create_with(discovery_tag: @state.discovery_tag).find_or_create_by!(account: @state.account, did: did)
     end
+    candidate.update!(discovery_tag: @state.discovery_tag) if @state && candidate.discovery_tag.nil?
     if candidate.last_post_at.nil? || candidate.last_post_at < published_at
       candidate.update!(handle: author['handle'].to_s, display_name: author['displayName'].to_s,
                         avatar_url: PrivateBlueskyFeed.image_url(author['avatar']), last_post_at: published_at)
@@ -104,7 +124,7 @@ class PrivateBlueskyDiscoveryService < BaseService
     images = image_views(post['embed'])
     evidence = candidate.private_bluesky_candidate_posts.find_or_initialize_by(uri: post['uri'])
     if images.present?
-      evidence.update!(published_at: published_at, images: images)
+      evidence.update!(published_at: published_at, images: images, tags: tags)
     elsif evidence.persisted?
       evidence.destroy!
     end

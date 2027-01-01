@@ -3,7 +3,7 @@
 require 'rails_helper'
 
 RSpec.describe PrivateBlueskyDiscoveryService do
-  let(:account) { Fabricate(:account) }
+  let(:account) { Fabricate(:user).account }
   let(:state) { PrivateBlueskyDiscoveryState.create!(account: account) }
   let(:did) { 'did:plc:mfnlko5bbxt7f4rqd2f5b3ax' }
   let(:other_did) { 'did:plc:mfnlko5bbxt7f4rqd2f5b3ay' }
@@ -64,5 +64,29 @@ RSpec.describe PrivateBlueskyDiscoveryService do
     described_class.new.call(state, recent: true)
     expect(state.reload.recent_cursor).to be_nil
     expect(state.last_recent_at).to eq(started)
+  end
+
+  it 'changes the discovery tag, discards the previous query cursor and searches the exact new tag' do
+    state.update!(backfill_started_at: 1.day.ago, backfill_complete: true, recent_cursor: 'old-query', recent_started_at: 1.minute.ago, last_recent_at: 1.hour.ago)
+    Web::Setting.create!(user: account.user, data: { 'privateBlueskyDiscoveryTag' => '#AI絵' })
+    state.configure_tag!(PrivateBlueskyFeed.discovery_tag(account))
+    expect(state).to have_attributes(discovery_tag: 'AI絵', backfill_complete: false, recent_cursor: nil, last_recent_at: nil)
+
+    search = stub_request(:get, described_class::SEARCH_API)
+      .with(query: { q: '#AI絵', tag: 'AI絵', sort: 'latest', limit: 100 })
+      .to_return(status: 200, body: { posts: [entry(did, 'match', ['AI絵'])['post'], entry(other_did, 'other', ['AIイラスト'])['post']], cursor: 'search-next' }.to_json)
+    described_class.new.call(state)
+    expect(search).to have_been_requested.once
+    expect(PrivateBlueskyCandidate.where(account: account).pluck(:did, :discovery_tag)).to eq([[did, 'AI絵']])
+    expect(state.reload.backfill_cursor).to eq('search-next')
+  end
+
+  it 'uses the configured content tags when collecting a known candidate’s samples' do
+    Web::Setting.create!(user: account.user, data: { 'columns' => [{ 'id' => 'HASHTAG', 'params' => { 'id' => 'StabilityAI', 'tags' => { 'any' => [{ 'value' => 'AI絵' }], 'none' => [{ 'value' => 'cats' }] } } }] })
+    candidate = PrivateBlueskyCandidate.create!(account: account, did: did)
+    entries = [entry(did, 'art', ['AI絵']), entry(did, 'excluded', %w(AI絵 cats)), entry(did, 'other', ['AIイラスト'])]
+    stub_request(:get, PrivateBlueskySyncService::API).with(query: { actor: did, limit: 100, filter: 'posts_no_replies' }).to_return(status: 200, body: { feed: entries }.to_json)
+    described_class.new.supplement(candidate)
+    expect(candidate.private_bluesky_candidate_posts.pluck(:tags)).to eq([['ai絵']])
   end
 end

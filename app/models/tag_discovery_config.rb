@@ -47,6 +47,16 @@ class TagDiscoveryConfig < ApplicationRecord
     conditions && (tags & conditions[:any]).present? && (conditions[:all] - tags).empty? && (tags & conditions[:none]).empty?
   end
 
+  def self.column_tag_conditions(column)
+    params = column.fetch('params', {}) || {}
+    tags = params.fetch('tags', {}) || {}
+    {
+      any: normalize_tags([params['id']] + Array(tags['any'])),
+      all: normalize_tags(tags['all']),
+      none: normalize_tags(tags['none']),
+    }
+  end
+
   def column
     data = Web::Setting.find_by(user: owner.user)&.data
     Array(data&.fetch('columns', nil)).find { |entry| entry.is_a?(Hash) && entry['id'] == 'HASHTAG' && entry['uuid'] == column_uuid }
@@ -59,13 +69,7 @@ class TagDiscoveryConfig < ApplicationRecord
     if tag_mode == 'custom'
       { any: self.class.normalize_tags(custom_tags), all: [], none: [] }
     else
-      params = current_column.fetch('params', {}) || {}
-      tags = params.fetch('tags', {}) || {}
-      {
-        any: self.class.normalize_tags([params['id']] + Array(tags['any'])),
-        all: self.class.normalize_tags(tags['all']),
-        none: self.class.normalize_tags(tags['none']),
-      }
+      self.class.column_tag_conditions(current_column)
     end
   end
 

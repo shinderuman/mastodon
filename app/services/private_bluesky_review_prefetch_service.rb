@@ -21,12 +21,13 @@ class PrivateBlueskyReviewPrefetchService < BaseService
       return
     end
 
-    stats = self.class.image_stats(ids)
+    conditions = PrivateBlueskyFeed.content_conditions(owner)
+    stats = self.class.image_stats(ids, conditions)
     sampled = RedisConnection.with { |redis| redis.hmget(self.class.sampled_key(owner.id), *ids.map(&:to_s)) }
     ids.each_with_index do |id, index|
       count, last_image_at = stats.fetch(id, [0, nil])
       next if count >= PrivateBlueskyCandidate::MIN_REVIEW_IMAGES
-      next if sampled[index] == self.class.version(count, last_image_at)
+      next if sampled[index] == self.class.version(count, last_image_at, conditions)
 
       progress = FollowReviewSamples.progress('bluesky', id)
       next if progress && %w(pending failed).include?(progress[:status])
@@ -44,22 +45,23 @@ class PrivateBlueskyReviewPrefetchService < BaseService
   # still short of images are reconsidered when discovery finds a new image,
   # rather than repeatedly scanning the same history.
   def self.record_sampled(candidate)
-    count, last_image_at = image_stats([candidate.id]).fetch(candidate.id, [0, nil])
+    conditions = PrivateBlueskyFeed.content_conditions(candidate.account)
+    count, last_image_at = image_stats([candidate.id], conditions).fetch(candidate.id, [0, nil])
     RedisConnection.with do |redis|
-      redis.hset(sampled_key(candidate.account_id), candidate.id.to_s, version(count, last_image_at))
+      redis.hset(sampled_key(candidate.account_id), candidate.id.to_s, version(count, last_image_at, conditions))
     end
   end
 
-  def self.image_stats(ids)
-    PrivateBlueskyCandidatePost.where(private_bluesky_candidate_id: ids)
-                               .where('jsonb_array_length(images) > 0')
-                               .group(:private_bluesky_candidate_id)
-                               .pluck(:private_bluesky_candidate_id, Arel.sql('SUM(jsonb_array_length(images))'), Arel.sql('MAX(published_at)'))
-                               .to_h { |id, count, date| [id, [count.to_i, date]] }
+  def self.image_stats(ids, conditions)
+    PrivateBlueskyCandidatePost.matching_tags(conditions).where(private_bluesky_candidate_id: ids)
+      .where('jsonb_array_length(images) > 0')
+      .group(:private_bluesky_candidate_id)
+      .pluck(:private_bluesky_candidate_id, Arel.sql('SUM(jsonb_array_length(images))'), Arel.sql('MAX(published_at)'))
+      .to_h { |id, count, date| [id, [count.to_i, date]] }
   end
 
-  def self.version(count, date)
-    "#{count}:#{date}"
+  def self.version(count, date, conditions)
+    "#{count}:#{date}:#{Digest::SHA256.hexdigest(conditions.to_json)}"
   end
 
   def self.sampled_key(owner_id)

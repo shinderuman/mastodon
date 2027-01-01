@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_31_060100) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_161500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1110,6 +1110,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_060100) do
     t.datetime "published_at", null: false
     t.datetime "updated_at", null: false
     t.string "uri", null: false
+    t.string "tags", array: true
     t.index ["private_bluesky_candidate_id", "published_at"], name: "index_private_bluesky_candidate_posts_on_candidate_and_date"
     t.index ["private_bluesky_candidate_id", "uri"], name: "index_private_bluesky_candidate_posts_on_candidate_and_uri", unique: true
     t.index ["private_bluesky_candidate_id"], name: "index_private_bluesky_candidate_posts_on_candidate_id"
@@ -1129,6 +1130,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_060100) do
     t.integer "review_tier"
     t.string "state", default: "pending", null: false
     t.datetime "updated_at", null: false
+    t.string "discovery_tag", default: "AIイラスト"
     t.index ["account_id", "did"], name: "index_private_bluesky_candidates_on_account_id_and_did", unique: true
     t.index ["account_id", "state", "deferred_at"], name: "index_private_bluesky_candidates_on_account_state_deferred"
     t.index ["account_id"], name: "index_private_bluesky_candidates_on_account_id"
@@ -1146,6 +1148,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_060100) do
     t.string "recent_cursor"
     t.datetime "recent_started_at"
     t.datetime "updated_at", null: false
+    t.string "discovery_tag", default: "AIイラスト", null: false
     t.index ["account_id"], name: "index_private_bluesky_discovery_states_on_account_id", unique: true
   end
 
@@ -1181,6 +1184,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_060100) do
     t.text "text", default: "", null: false
     t.datetime "updated_at", null: false
     t.string "uri", null: false
+    t.string "tags", array: true
     t.index ["favourited_at"], name: "index_private_bluesky_posts_on_favourited_at"
     t.index ["private_bluesky_source_id", "published_at", "id"], name: "index_private_bluesky_posts_on_source_and_published_at"
     t.index ["private_bluesky_source_id"], name: "index_private_bluesky_posts_on_private_bluesky_source_id"

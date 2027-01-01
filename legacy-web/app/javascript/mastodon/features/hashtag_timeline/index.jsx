@@ -243,6 +243,8 @@ class HashtagTimeline extends PureComponent {
           scrollKey={`hashtag_timeline-${columnId}`}
           timelineId={timelineId}
           includePrivateBluesky={includePrivateBluesky}
+          privateBlueskyTag={id}
+          privateBlueskyTagFilters={this.props.params.tags}
           onLoadMore={this.handleLoadMore}
           initialLoadingState={hasFeedAccess}
           emptyMessage={

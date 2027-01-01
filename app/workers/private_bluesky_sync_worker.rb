@@ -68,6 +68,7 @@ class PrivateBlueskySyncWorker
     return false if with_redis { |redis| redis.exists?(DISCOVERY_RETRY_KEY) }
 
     state = PrivateBlueskyDiscoveryState.find_or_create_by!(account: owner)
+    state.configure_tag!(PrivateBlueskyFeed.discovery_tag(owner))
     sequence = with_redis { |redis| redis.incr('private_bluesky:discovery_sequence') }
     service = PrivateBlueskyDiscoveryService.new
 

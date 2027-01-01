@@ -7,7 +7,7 @@ import { debounce } from 'lodash';
 import { scrollTopTimeline, loadPending } from '@/mastodon/actions/timelines';
 import { isNonStatusId } from '@/mastodon/actions/timelines_typed';
 import StatusList from '@/mastodon/components/status_list';
-import { mergePrivateBlueskyTimeline, selectedPrivateBlueskySources } from '../util/private_bluesky';
+import { matchesPrivateBlueskyColumnTags, mergePrivateBlueskyTimeline, selectedPrivateBlueskySources } from '../util/private_bluesky';
 import { me } from '@/mastodon/initial_state';
 
 const makeGetStatusIds = (pending = false) => createSelector([
@@ -56,12 +56,18 @@ const makeMapStateToProps = () => {
    * @param {string} props.timelineId
    * @param {boolean} [props.initialLoadingState]
    * @param {number} [props.maxItems]
+   * @param {boolean} [props.includePrivateBluesky]
+   * @param {string} [props.privateBlueskyTag]
+   * @param {object} [props.privateBlueskyTagFilters]
    */
-  const mapStateToProps = (state, { timelineId, initialLoadingState = true, maxItems, includePrivateBluesky }) => {
+  const mapStateToProps = (state, { timelineId, initialLoadingState = true, maxItems, includePrivateBluesky, privateBlueskyTag, privateBlueskyTagFilters }) => {
     const nativeIds = getStatusIds(state, { type: timelineId, maxItems });
     const external = state.getIn(['status_lists', 'privateBluesky']);
     const selected = selectedPrivateBlueskySources(state);
-    const externalIds = includePrivateBluesky ? external.get('items').filter(id => selected.includes(state.statuses.getIn([id, 'private_bluesky_did']))).toList() : ImmutableList();
+    const externalIds = includePrivateBluesky ? external.get('items').filter(id => {
+      const status = state.statuses.get(id);
+      return selected.includes(status?.get('private_bluesky_did')) && matchesPrivateBlueskyColumnTags(status.get('private_bluesky_tags', ImmutableList(['AIイラスト'])), privateBlueskyTag, privateBlueskyTagFilters);
+    }).toList() : ImmutableList();
     return {
       statusIds: includePrivateBluesky ? mergePrivateBlueskyTimeline(nativeIds, externalIds, state.statuses, state.getIn(['timelines', timelineId, 'mixedLiveIds'])) : nativeIds,
       lastId: state.getIn(['timelines', timelineId, 'items'])?.last(),

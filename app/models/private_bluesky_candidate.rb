@@ -8,8 +8,8 @@ class PrivateBlueskyCandidate < ApplicationRecord
   belongs_to :account
   has_many :private_bluesky_candidate_posts, dependent: :destroy
 
-  scope :ready_for_review, lambda {
-    ready_ids = PrivateBlueskyCandidatePost.group(:private_bluesky_candidate_id)
+  scope :ready_for_review, lambda { |conditions|
+    ready_ids = PrivateBlueskyCandidatePost.matching_tags(conditions).group(:private_bluesky_candidate_id)
                                            .having('SUM(jsonb_array_length(images)) >= ?', MIN_REVIEW_IMAGES)
                                            .select(:private_bluesky_candidate_id)
     where(id: ready_ids)
@@ -21,7 +21,7 @@ class PrivateBlueskyCandidate < ApplicationRecord
 
   def self.for_source!(source)
     create_with(handle: source.handle, display_name: source.display_name, avatar_url: source.avatar_url,
-                state: source.active? ? 'followed' : 'excluded', review_tier: source.active? ? nil : 1)
+                state: source.active? ? 'followed' : 'excluded', review_tier: source.active? ? nil : 1, discovery_tag: nil)
       .find_or_create_by!(account: source.account, did: source.did)
   end
 

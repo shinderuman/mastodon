@@ -79,6 +79,17 @@ RSpec.describe 'Private Bluesky candidates' do
       expect(another.reload.state).to eq('pending')
     end
 
+    it 'counts and displays review images matching the current column tags' do
+      Web::Setting.create!(user: owner, data: { 'columns' => [{ 'id' => 'HASHTAG', 'params' => { 'id' => 'StabilityAI', 'tags' => { 'any' => [{ 'value' => 'AI絵' }], 'none' => [{ 'value' => 'cats' }] } } }] })
+      candidate.private_bluesky_candidate_posts.create!(uri: "at://#{did}/app.bsky.feed.post/matching", published_at: 1.day.ago, images: review_images(5), tags: ['ai絵'])
+      candidate.private_bluesky_candidate_posts.create!(uri: "at://#{did}/app.bsky.feed.post/excluded", published_at: 1.hour.ago, images: review_images(5), tags: %w(ai絵 cats))
+      another.private_bluesky_candidate_posts.create!(uri: "at://#{another.did}/app.bsky.feed.post/other", published_at: 1.hour.ago, images: review_images(5), tags: ['aiイラスト'])
+
+      get path, params: { include_posts: true }
+      expect(response.parsed_body[:items].sole).to include(id: candidate.id.to_s, image_count: 1, posts: [a_hash_including(uri: "at://#{did}/app.bsky.feed.post/matching")])
+      expect(response.parsed_body[:counts][:pending]).to eq(1)
+    end
+
     it 'reclassifies followed and excluded accounts directly into any tier' do
       post "#{path}/#{candidate.id}/approve"
       post "#{path}/#{candidate.id}/defer", params: { tier: 3 }

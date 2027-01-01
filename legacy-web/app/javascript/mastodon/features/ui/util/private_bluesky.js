@@ -13,6 +13,12 @@ export const selectPrivateBlueskyEnabled = state => state.getIn(['settings', 'pr
 /** @param {import('mastodon/store').RootState} state */
 export const selectPrivateBlueskyDiscoveryEnabled = state => state.getIn(['settings', 'privateBlueskyDiscoveryEnabled'], false) === true;
 
+/** @param {import('mastodon/store').RootState} state */
+export const selectPrivateBlueskyDiscoveryTag = state => {
+  const tag = state.getIn(['settings', 'privateBlueskyDiscoveryTag']);
+  return typeof tag === 'string' && tag.trim() ? tag : 'AIイラスト';
+};
+
 /** @param {import('mastodon/store').RootState} state
  *  @returns {import('immutable').List<string>}
  */
@@ -21,6 +27,16 @@ export const selectedPrivateBlueskySources = state => ImmutableList(selectPrivat
 export const privateBlueskyPostId = id => typeof id === 'string' && /^private-bluesky-\d+$/.test(id);
 
 export const privateBlueskyNumericId = id => id.slice('private-bluesky-'.length);
+
+const normalizedTag = value => (typeof value === 'string' ? value : value?.value ?? '').normalize('NFKC').trim().replace(/^#/, '').toLowerCase();
+
+export function matchesPrivateBlueskyColumnTags(postTags, primaryTag, filters) {
+  const tags = new Set(postTags.map(normalizedTag));
+  const any = [primaryTag, ...(filters?.any ?? [])].map(normalizedTag);
+  return any.some(tag => tags.has(tag)) &&
+    (filters?.all ?? []).every(tag => tags.has(normalizedTag(tag))) &&
+    (filters?.none ?? []).every(tag => !tags.has(normalizedTag(tag)));
+}
 
 export function mergePrivateBlueskyTimeline(nativeIds, externalIds, statuses, liveIds = ImmutableList()) {
   // Mastodon orders its server timeline by Snowflake ID, whose high bits are the

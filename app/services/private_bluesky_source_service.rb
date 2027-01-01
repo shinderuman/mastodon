@@ -23,7 +23,7 @@ class PrivateBlueskySourceService < BaseService
     raise Mastodon::ValidationError, 'Invalid Bluesky DID' unless did.match?(PrivateBlueskyFeed::DID_PATTERN)
 
     PrivateBlueskyCandidate.transaction do
-      candidate = PrivateBlueskyCandidate.find_or_create_by!(account: account, did: did)
+      candidate = PrivateBlueskyCandidate.create_with(discovery_tag: nil).find_or_create_by!(account: account, did: did)
       candidate.with_lock do
         source = PrivateBlueskySource.find_or_initialize_by(account: account, did: did)
         source.update!(active: true, handle: profile['handle'], display_name: profile['displayName'].to_s, avatar_url: PrivateBlueskyFeed.image_url(profile['avatar']))

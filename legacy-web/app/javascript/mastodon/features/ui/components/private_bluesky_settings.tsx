@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useState } from 'react';
 
 import { FormattedMessage } from 'react-intl';
 
@@ -17,6 +17,7 @@ import { DeckReviewContext } from '../util/deck_context';
 import {
   selectPrivateBlueskyEnabled,
   selectPrivateBlueskyDiscoveryEnabled,
+  selectPrivateBlueskyDiscoveryTag,
   selectPrivateBlueskySources,
 } from '../util/private_bluesky';
 
@@ -28,10 +29,36 @@ export const PrivateBlueskySettings: React.FC = () => {
   const openDeckReview = useContext(DeckReviewContext);
   const enabled = useAppSelector(selectPrivateBlueskyEnabled);
   const discoveryEnabled = useAppSelector(selectPrivateBlueskyDiscoveryEnabled);
+  const discoveryTag = useAppSelector(selectPrivateBlueskyDiscoveryTag);
   const sources = useAppSelector(selectPrivateBlueskySources);
   const [handle, setHandle] = useState('');
+  const [tagDraft, setTagDraft] = useState(discoveryTag);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<number>();
+  const tagInputId = useId();
+  const normalizedTagDraft = tagDraft.trim().normalize('NFKC').replace(/^#/, '');
+  const tagInvalid = !/^[^\s#]{1,128}$/u.test(normalizedTagDraft);
+
+  const saveDiscoveryTag = useCallback(() => {
+    if (tagInvalid) return;
+    dispatch(changeSetting(['privateBlueskyDiscoveryTag'], normalizedTagDraft));
+    setTagDraft(normalizedTagDraft);
+  }, [dispatch, normalizedTagDraft, tagInvalid]);
+
+  const handleTagChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+    setTagDraft(event.target.value);
+  }, []);
+
+  const handleTagKeyDown = useCallback((event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      saveDiscoveryTag();
+    }
+  }, [saveDiscoveryTag]);
+
+  useEffect(() => {
+    setTagDraft(discoveryTag);
+  }, [discoveryTag]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -148,12 +175,27 @@ export const PrivateBlueskySettings: React.FC = () => {
                 defaultMessage='Discover follow candidates'
               />
             </label>
-            <div className='private-bluesky-discovery-tag'>
+            <label htmlFor={tagInputId}>
               <FormattedMessage
                 id='deck.private_bluesky.discovery_tag'
-                defaultMessage='Hashtag'
+                defaultMessage='Candidate discovery hashtag'
               />
-              <span>#AIイラスト</span>
+            </label>
+            <div className='private-bluesky-discovery-tag'>
+              <input
+                id={tagInputId}
+                type='text'
+                value={tagDraft}
+                maxLength={129}
+                onChange={handleTagChange}
+                onKeyDown={handleTagKeyDown}
+              />
+              <button type='button' className='text-btn' onClick={saveDiscoveryTag} disabled={tagInvalid || normalizedTagDraft === discoveryTag}>
+                <FormattedMessage id='deck.private_bluesky.save_discovery_tag' defaultMessage='Save tag' />
+              </button>
+            </div>
+            <div>
+              <FormattedMessage id='deck.private_bluesky.content_tags' defaultMessage='Posts and review samples use the hashtag column’s tag settings.' />
             </div>
             <button
               type='button'

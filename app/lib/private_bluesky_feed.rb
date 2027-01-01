@@ -5,6 +5,8 @@ module PrivateBlueskyFeed
   CDN_HOST = 'cdn.bsky.app'
   DID_PATTERN = /\Adid:(?:plc:[a-z2-7]{24}|web:[a-zA-Z0-9._:%-]+)\z/
   AI_ILLUSTRATION_TAG = 'AIイラスト'
+  CONTENT_COLUMN_TAG = 'StabilityAI'
+  LEGACY_TAG = AI_ILLUSTRATION_TAG.downcase.freeze
 
   module_function
 
@@ -33,15 +35,49 @@ module PrivateBlueskyFeed
     sync_enabled?(account) && Web::Setting.find_by(user: account.user)&.data&.fetch('privateBlueskyDiscoveryEnabled', false) == true
   end
 
-  def posts(account)
-    PrivateBlueskyPost.where(private_bluesky_source_id: sources(account).select(:id), hidden_at: nil, ai_illustration_tagged: true)
+  def discovery_tag(account)
+    value = Web::Setting.find_by(user: account.user)&.data&.fetch('privateBlueskyDiscoveryTag', nil)
+    return AI_ILLUSTRATION_TAG unless value.is_a?(String)
+
+    value = value.unicode_normalize(:nfkc).strip.delete_prefix('#')
+    TagDiscoveryConfig.normalize_tags([value]).present? ? value : AI_ILLUSTRATION_TAG
   end
 
-  def ai_illustration_tagged?(record)
+  # The Bluesky feed is shown in the existing StabilityAI hashtag columns.
+  # Collect posts that match any of those columns' complete tag conditions.
+  def content_conditions(account)
+    data = Web::Setting.find_by(user: account.user)&.data
+    columns = Array(data&.fetch('columns', nil)).select do |column|
+      column.is_a?(Hash) && column['id'] == 'HASHTAG' && !column.dig('params', 'local') &&
+        column.dig('params', 'id').to_s.casecmp?(CONTENT_COLUMN_TAG)
+    end
+    columns.map { |column| TagDiscoveryConfig.column_tag_conditions(column) }.uniq.presence || [{ any: [LEGACY_TAG], all: [], none: [] }]
+  end
+
+  def matches_content?(tags, conditions)
+    conditions.any? { |condition| TagDiscoveryConfig.matching_tags?(tags, condition) }
+  end
+
+  def matching_posts(scope, conditions, tag_expression)
+    conditions.reduce(scope.none) do |result, condition|
+      next result if condition[:any].empty?
+
+      matching = scope.where("#{tag_expression} && ARRAY[?]::varchar[]", condition[:any])
+      matching = matching.where("#{tag_expression} @> ARRAY[?]::varchar[]", condition[:all]) if condition[:all].present?
+      matching = matching.where.not("#{tag_expression} && ARRAY[?]::varchar[]", condition[:none]) if condition[:none].present?
+      result.or(matching)
+    end
+  end
+
+  def posts(account)
+    PrivateBlueskyPost.matching_tags(content_conditions(account)).where(private_bluesky_source_id: sources(account).select(:id), hidden_at: nil)
+  end
+
+  def record_tags(record)
     tags = Array(record['tags']) + Array(record['facets']).flat_map do |facet|
       Array(facet['features']).filter_map { |feature| feature['tag'] }
     end
-    tags.any? { |tag| tag.is_a?(String) && tag.unicode_normalize(:nfkc).delete_prefix('#').casecmp?(AI_ILLUSTRATION_TAG) }
+    TagDiscoveryConfig.normalize_tags(tags.grep(String))
   end
 
   def saved_posts(account)

@@ -3281,6 +3281,15 @@ a.account__display-name {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  button {
+    flex-shrink: 0;
+  }
 }
 
 .private-bluesky-review-link {

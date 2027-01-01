@@ -101,6 +101,7 @@ interface Candidate {
   last_post_at: string | null;
   posts: CandidatePost[];
   source_host?: string;
+  discovery_tag?: string | null;
   relationship?: 'following' | 'requested' | 'none';
   previously_followed?: boolean;
   muted?: boolean;
@@ -1300,7 +1301,7 @@ const PrivateBlueskyCandidates: React.FC<{
                     </p>
                   )}
                   <span className='private-bluesky-review__tag'>
-                    {tagReview ? candidate.source_host : '#AIイラスト'}
+                    {tagReview ? candidate.source_host : candidate.discovery_tag ? `#${candidate.discovery_tag}` : 'Bluesky'}
                   </span>
                   {tagReview && relationshipLabel(candidate) && (
                     <p className='private-bluesky-review__activity'>
