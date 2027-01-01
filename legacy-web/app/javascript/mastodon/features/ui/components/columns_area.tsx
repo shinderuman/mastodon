@@ -114,7 +114,21 @@ const DeckColumn: React.FC<{
 }> = ({ column, columnIndex, split, targets }) => {
   const [scrollPositions] = useState(() => new Map<string, boolean>());
   const [scrollPositionVersion, setScrollPositionVersion] = useState(0);
-  const [pendingUnread, setPendingUnread] = useState(false);
+  const [unreadCounts, setUnreadCounts] = useState(
+    () => new Map<string, number>(),
+  );
+  const setUnreadCount = useCallback(
+    (scope: string, count: number | undefined) => {
+      setUnreadCounts((current) => {
+        if (current.get(scope) === count) return current;
+        const next = new Map(current);
+        if (count === undefined) next.delete(scope);
+        else next.set(scope, count);
+        return next;
+      });
+    },
+    [],
+  );
   const scrollPositionsChanged = useCallback(() => {
     setScrollPositionVersion((version) => version + 1);
   }, []);
@@ -128,8 +142,8 @@ const DeckColumn: React.FC<{
       targets,
       scrollPositions,
       scrollPositionsChanged,
-      pendingUnread,
-      setPendingUnread,
+      unreadCounts,
+      setUnreadCount,
       scrollPositionVersion,
     }),
     [
@@ -140,7 +154,8 @@ const DeckColumn: React.FC<{
       targets,
       scrollPositions,
       scrollPositionsChanged,
-      pendingUnread,
+      unreadCounts,
+      setUnreadCount,
       scrollPositionVersion,
     ],
   );

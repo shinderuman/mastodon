@@ -65,7 +65,7 @@ const Firehose = ({ feedType, multiColumn }) => {
   const columnRef = useRef(null);
 
   const onlyMedia = useAppSelector((state) => state.getIn(['settings', 'firehose', 'onlyMedia'], false));
-  const hasUnread = useAppSelector((state) => state.getIn(['timelines', `${feedType}${onlyMedia ? ':media' : ''}`, 'unread'], 0) > 0);
+  const unreadCount = useAppSelector((state) => state.getIn(['timelines', `${feedType}${onlyMedia ? ':media' : ''}`, 'unread'], 0));
 
   const handlePin = useCallback(
     () => {
@@ -184,7 +184,8 @@ const Firehose = ({ feedType, multiColumn }) => {
       <ColumnHeader
         icon='globe'
         iconComponent={PublicIcon}
-        active={hasUnread}
+        active={unreadCount > 0}
+        unreadCount={unreadCount}
         title={intl.formatMessage(title)}
         onPin={handlePin}
         onClick={handleHeaderClick}

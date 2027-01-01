@@ -5538,6 +5538,18 @@ a.status-card {
     white-space: nowrap;
   }
 
+  &__unread-count {
+    flex: 0 0 auto;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: var(--color-bg-brand-soft);
+    color: var(--color-text-primary);
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+  }
+
   .column-header__back-button {
     flex: 1;
     color: var(--color-text-brand);

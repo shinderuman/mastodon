@@ -36,7 +36,7 @@ const mapStateToProps = (state, { columnId }) => {
   const timelineState = state.getIn(['timelines', `public${onlyRemote ? ':remote' : ''}${onlyMedia ? ':media' : ''}`]);
 
   return {
-    hasUnread: !!timelineState && timelineState.get('unread') > 0,
+    unreadCount: timelineState?.get('unread') ?? 0,
     onlyMedia,
     onlyRemote,
   };
@@ -53,7 +53,7 @@ class PublicTimeline extends PureComponent {
     intl: PropTypes.object.isRequired,
     columnId: PropTypes.string,
     multiColumn: PropTypes.bool,
-    hasUnread: PropTypes.bool,
+    unreadCount: PropTypes.number,
     onlyMedia: PropTypes.bool,
     onlyRemote: PropTypes.bool,
   };
@@ -124,7 +124,7 @@ class PublicTimeline extends PureComponent {
   };
 
   render () {
-    const { intl, columnId, hasUnread, multiColumn, onlyMedia, onlyRemote } = this.props;
+    const { intl, columnId, unreadCount, multiColumn, onlyMedia, onlyRemote } = this.props;
     const { signedIn, permissions } = this.props.identity;
     const pinned = !!columnId;
 
@@ -145,7 +145,8 @@ class PublicTimeline extends PureComponent {
         <ColumnHeader
           icon='globe'
           iconComponent={PublicIcon}
-          active={hasUnread}
+          active={unreadCount > 0}
+          unreadCount={unreadCount}
           title={intl.formatMessage(messages.title)}
           onPin={this.handlePin}
           onMove={this.handleMove}

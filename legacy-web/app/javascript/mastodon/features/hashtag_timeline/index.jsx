@@ -19,7 +19,7 @@ import ColumnHeader from 'mastodon/components/column_header';
 import { identityContextPropShape, withIdentity } from 'mastodon/identity_context';
 import { remoteTopicFeedAccess, me, localTopicFeedAccess, privateBlueskyFeed, tagDiscovery } from 'mastodon/initial_state';
 import { expandedHashtagTimeline } from 'mastodon/hashtag_timeline';
-import { hasUnreadPrivateBluesky, selectPrivateBlueskyEnabled, selectedPrivateBlueskySources } from 'mastodon/features/ui/util/private_bluesky';
+import { countUnreadPrivateBluesky, selectPrivateBlueskyEnabled, selectedPrivateBlueskySources } from 'mastodon/features/ui/util/private_bluesky';
 
 import StatusListContainer from '../ui/containers/status_list_container';
 
@@ -45,7 +45,7 @@ const mapStateToProps = (state, props) => {
     timelineId,
     hasFeedAccess,
     includePrivateBluesky,
-    hasUnread: state.getIn(['timelines', timelineId, 'unread']) > 0 || (includePrivateBluesky && hasUnreadPrivateBluesky(state, timelineId, props.params.id, props.params.tags)),
+    unreadCount: state.getIn(['timelines', timelineId, 'unread'], 0) + (includePrivateBluesky ? countUnreadPrivateBluesky(state, timelineId, props.params.id, props.params.tags) : 0),
   });
 };
 
@@ -57,7 +57,7 @@ class HashtagTimeline extends PureComponent {
     params: PropTypes.object.isRequired,
     columnId: PropTypes.string,
     dispatch: PropTypes.func.isRequired,
-    hasUnread: PropTypes.bool,
+    unreadCount: PropTypes.number,
     multiColumn: PropTypes.bool,
     includePrivateBluesky: PropTypes.bool,
     includeUnlisted: PropTypes.bool,
@@ -217,7 +217,7 @@ class HashtagTimeline extends PureComponent {
   };
 
   render () {
-    const { hasUnread, columnId, multiColumn, timelineId, hasFeedAccess, includePrivateBluesky } = this.props;
+    const { unreadCount, columnId, multiColumn, timelineId, hasFeedAccess, includePrivateBluesky } = this.props;
     const { id } = this.props.params;
     const pinned = !!columnId;
 
@@ -226,7 +226,8 @@ class HashtagTimeline extends PureComponent {
         <ColumnHeader
           icon='hashtag'
           iconComponent={TagIcon}
-          active={hasUnread}
+          active={unreadCount > 0}
+          unreadCount={unreadCount}
           title={this.title()}
           onPin={this.handlePin}
           onMove={this.handleMove}

@@ -47,6 +47,8 @@ class StatusList extends ImmutablePureComponent {
     append: PropTypes.node,
     footer: PropTypes.node,
     numPending: PropTypes.number,
+    unreadStatusIds: ImmutablePropTypes.set,
+    pendingStatusIds: ImmutablePropTypes.list,
     onLoadPending: PropTypes.func,
     emptyMessage: PropTypes.node,
     alwaysPrepend: PropTypes.bool,
@@ -80,7 +82,7 @@ class StatusList extends ImmutablePureComponent {
   }
 
   render () {
-    const { statusIds, featuredStatusIds, onLoadMore, timelineId, statusProps, splitIndex, splitCount, presentations, shuffledEntries, ...other }  = this.props;
+    const { statusIds, featuredStatusIds, onLoadMore, timelineId, statusProps, splitIndex, splitCount, presentations, shuffledEntries, unreadStatusIds: _unreadStatusIds, pendingStatusIds: _pendingStatusIds, ...other }  = this.props;
     const { isLoading, isPartial } = other;
 
     if (isPartial) {
@@ -167,8 +169,8 @@ export default function DeckStatusList(props) {
   followRef.current = followNewPosts;
   const scope = deckScrollScope(splitIndex);
   const notifyPositions = deck?.scrollPositionsChanged;
-  const setPendingUnread = deck?.setPendingUnread;
-  useEffect(() => { setPendingUnread?.(props.numPending > 0); }, [props.numPending, setPendingUnread]);
+  const reportUnread = deck?.setUnreadCount;
+  const listRef = useRef(null);
   const scrollKey = splitIndex == null ? props.scrollKey : `${props.scrollKey}:split:${splitIndex}`;
   const timelineId = props.timelineId;
   const shuffle = useTimelineShuffle();
@@ -188,10 +190,11 @@ export default function DeckStatusList(props) {
   useLayoutEffect(() => registerShuffleView?.(), [registerShuffleView]);
   useLayoutEffect(() => { updateShuffle?.(shuffleInput); }, [shuffleInput, updateShuffle]);
   const shuffleState = shuffle?.timeline;
-  const shuffledEntries = useMemo(() => {
+  const reconciledShuffle = useMemo(() => {
     if (!shuffleState?.lanes && !stableSplitKey) return undefined;
-    return shuffledTimelineEntries(reconcileTimelineShuffle(shuffleState ?? null, shuffleInput), splitIndex ?? 0);
-  }, [shuffleInput, shuffleState, splitIndex, stableSplitKey]);
+    return reconcileTimelineShuffle(shuffleState ?? null, shuffleInput);
+  }, [shuffleInput, shuffleState, stableSplitKey]);
+  const shuffledEntries = useMemo(() => reconciledShuffle && shuffledTimelineEntries(reconciledShuffle, splitIndex ?? 0), [reconciledShuffle, splitIndex]);
   const rules = useDeckRules(deck?.uuid, splitIndex == null ? 'source' : `split:${splitIndex}`);
   const statuses = useAppSelector(state => rules.length ? state.statuses : null);
   const accounts = useAppSelector(state => rules.length ? state.accounts : null);
@@ -214,7 +217,7 @@ export default function DeckStatusList(props) {
   const presentations = useMemo(() => {
     if (!statuses || !accounts) return undefined;
     const result = new Map();
-    props.statusIds.concat(props.featuredStatusIds ?? []).forEach(id => {
+    props.statusIds.concat(props.featuredStatusIds ?? [], props.pendingStatusIds ?? []).forEach(id => {
       if (isNonStatusId(id)) return;
       const base = statuses.get(id);
       const status = statuses.get(base?.get('reblog')) || base;
@@ -223,16 +226,68 @@ export default function DeckStatusList(props) {
       result.set(id, evaluate(status, acct));
     });
     return result;
-  }, [accounts, evaluate, props.featuredStatusIds, props.statusIds, statuses]);
+  }, [accounts, evaluate, props.featuredStatusIds, props.pendingStatusIds, props.statusIds, statuses]);
+
+  // Count only arrivals assigned to this view, after applying its display rules.
+  const visibleUnread = useMemo(() => {
+    if (!props.unreadStatusIds?.size) return [];
+    const entries = shuffledEntries ?? props.statusIds.toArray().map(id => ({ id }));
+    return entries.filter(({ id }) => props.unreadStatusIds.has(id) && !presentations?.get(id)?.hidePost).map(({ id }) => id);
+  }, [presentations, props.statusIds, props.unreadStatusIds, shuffledEntries]);
+  const pendingCount = useMemo(() => {
+    if (!props.pendingStatusIds) return props.numPending ?? 0;
+    if (splitIndex == null) return props.pendingStatusIds.count(id => !presentations?.get(id)?.hidePost);
+    if (!props.pendingStatusIds.size) return 0;
+
+    // Project the pending queue onto the same stable assignments used when
+    // those posts become visible. The actual entries remain in the shared queue.
+    const projection = reconcileTimelineShuffle(reconciledShuffle ?? null, {
+      ...shuffleInput,
+      items: props.pendingStatusIds.concat(props.statusIds).toArray(),
+    });
+    const entries = shuffledTimelineEntries(projection, splitIndex) ?? [];
+    return entries.filter(({ id }) => props.pendingStatusIds.includes(id) && !presentations?.get(id)?.hidePost).length;
+  }, [presentations, props.numPending, props.pendingStatusIds, props.statusIds, reconciledShuffle, shuffleInput, splitIndex]);
+  const acknowledged = useMemo(() => new Set(), [scope, timelineId]);
+  const unreadView = useRef({ visibleUnread, pendingCount });
+  unreadView.current = { visibleUnread, pendingCount };
+
+  const publishUnread = useCallback((atTop) => {
+    if (!reportUnread) return;
+    const { visibleUnread, pendingCount } = unreadView.current;
+    if (atTop) visibleUnread.forEach(id => acknowledged.add(id));
+    reportUnread(scope, pendingCount + visibleUnread.filter(id => !acknowledged.has(id)).length);
+  }, [acknowledged, reportUnread, scope]);
+
+  useLayoutEffect(() => {
+    if (!reportUnread || !props.unreadStatusIds) return;
+    // The child has already restored its scroll anchor, so this reflects the
+    // lane's own position even while another lane is scrolled away.
+    for (const id of acknowledged) {
+      if (!props.unreadStatusIds.has(id)) acknowledged.delete(id);
+    }
+    const scrollable = listRef.current?.node;
+    const atTop = scrollable?.node
+      ? !scrollable.restorePosition && (followNewPosts ? scrollable.getScrollTop() < 100 : scrollable.getScrollTop() <= 1)
+      : positions?.get(scope) === true;
+    if (scrollable?.node && positions?.has(scope) && positions.get(scope) !== atTop) {
+      positions.set(scope, atTop);
+      notifyPositions?.();
+    }
+    publishUnread(atTop);
+  }, [acknowledged, followNewPosts, notifyPositions, pendingCount, positions, props.unreadStatusIds, publishUnread, reportUnread, scope, visibleUnread]);
+
+  useEffect(() => () => reportUnread?.(scope, undefined), [reportUnread, scope]);
 
   const setTop = useCallback((top) => {
+    if (top) publishUnread(true);
     if (!positions) return;
     if (positions.get(scope) !== top) {
       positions.set(scope, top);
       notifyPositions?.();
     }
     dispatch(scrollTopTimeline(timelineId, [...positions.values()].every(Boolean), !followRef.current));
-  }, [dispatch, notifyPositions, positions, scope, timelineId]);
+  }, [dispatch, notifyPositions, positions, publishUnread, scope, timelineId]);
 
   useEffect(() => {
     if (!positions) return;
@@ -243,18 +298,26 @@ export default function DeckStatusList(props) {
     };
   }, [dispatch, positions, scope, setTop, timelineId]);
 
-  const onScrollToTop = useCallback(() => setTop(true), [setTop]);
-  const onScroll = useCallback(() => setTop(false), [setTop]);
+  const onScrollToTop = useCallback((retainItems) => {
+    setTop(true);
+    if (!positions) props.onScrollToTop?.(retainItems);
+  }, [positions, props.onScrollToTop, setTop]);
+  const onScroll = useCallback((retainItems) => {
+    setTop(false);
+    if (!positions) props.onScroll?.(retainItems);
+  }, [positions, props.onScroll, setTop]);
 
   return <StatusList
     {...props}
+    ref={listRef}
+    numPending={props.pendingStatusIds ? pendingCount : props.numPending}
     scrollKey={scrollKey}
     splitIndex={splitIndex}
     splitCount={deck?.count}
     presentations={presentations}
     shuffledEntries={shuffledEntries}
-    onScrollToTop={positions ? onScrollToTop : props.onScrollToTop}
-    onScroll={positions ? onScroll : props.onScroll}
+    onScrollToTop={positions || props.onScrollToTop ? onScrollToTop : undefined}
+    onScroll={positions || props.onScroll ? onScroll : undefined}
   />;
 }
 

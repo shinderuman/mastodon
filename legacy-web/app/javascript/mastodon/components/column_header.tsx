@@ -95,6 +95,7 @@ export interface Props {
   icon?: string;
   iconComponent?: IconProp;
   active?: boolean;
+  unreadCount?: number;
   children?: React.ReactNode;
   className?: string;
   pinned?: boolean;
@@ -127,6 +128,7 @@ export const ColumnHeader: React.FC<Props> = ({
   icon,
   iconComponent,
   active,
+  unreadCount,
   children,
   className,
   pinned,
@@ -226,11 +228,14 @@ export const ColumnHeader: React.FC<Props> = ({
     onPin?.();
   }, [history, pinned, onPin]);
 
+  const scopedUnread = deck?.unreadCounts?.get(deckScrollScope(splitView));
+  const viewUnreadCount = scopedUnread ?? unreadCount;
   const viewUnread =
-    active &&
-    (!deck?.count ||
-      deck.pendingUnread ||
-      deck.scrollPositions.get(deckScrollScope(splitView)) !== true);
+    scopedUnread !== undefined
+      ? scopedUnread > 0
+      : active &&
+        (!deck?.count ||
+          deck.scrollPositions.get(deckScrollScope(splitView)) !== true);
   const wrapperClassName = classNames('column-header__wrapper', className, {
     active: viewUnread,
   });
@@ -433,6 +438,21 @@ export const ColumnHeader: React.FC<Props> = ({
         <Icon id={icon} icon={iconComponent} className='column-header__icon' />
       )}
       <span className='column-header__text'>{title}</span>
+      {viewUnread && !!viewUnreadCount && (
+        <span
+          className='column-header__unread-count'
+          title={intl.formatMessage(
+            {
+              id: 'load_pending',
+              defaultMessage:
+                '{count, plural, one {# new item} other {# new items}}',
+            },
+            { count: viewUnreadCount },
+          )}
+        >
+          {intl.formatNumber(viewUnreadCount)}
+        </span>
+      )}
     </>
   );
 

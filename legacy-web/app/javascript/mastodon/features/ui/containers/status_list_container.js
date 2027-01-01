@@ -1,5 +1,5 @@
 import { createSelector } from '@reduxjs/toolkit';
-import { Map as ImmutableMap, List as ImmutableList } from 'immutable';
+import { Map as ImmutableMap, List as ImmutableList, OrderedSet as ImmutableOrderedSet } from 'immutable';
 import { connect } from 'react-redux';
 
 import { debounce } from 'lodash';
@@ -68,13 +68,18 @@ const makeMapStateToProps = () => {
       const status = state.statuses.get(id);
       return isPrivateBlueskyPostVisible(status, selected, privateBlueskyTag, privateBlueskyTagFilters);
     }).toList() : ImmutableList();
+    const unreadIds = state.getIn(['timelines', timelineId, 'unreadIds'], ImmutableOrderedSet());
+    const blueskyUnreadIds = state.getIn(['timelines', timelineId, 'blueskyUnreadIds'], ImmutableOrderedSet());
+    const pendingStatusIds = getPendingStatusIds(state, { type: timelineId }).filterNot(isNonStatusId);
     return {
       statusIds: includePrivateBluesky ? mergePrivateBlueskyTimeline(nativeIds, externalIds, state.statuses, state.getIn(['timelines', timelineId, 'mixedLiveIds'])) : nativeIds,
+      unreadStatusIds: nativeIds.filter(id => unreadIds.has(id)).concat(externalIds.filter(id => blueskyUnreadIds.has(id))).toSet(),
+      pendingStatusIds,
       lastId: state.getIn(['timelines', timelineId, 'items'])?.last(),
       isLoading: state.getIn(['timelines', timelineId, 'isLoading'], initialLoadingState) || !!(includePrivateBluesky && external.get('isLoading')),
       isPartial: state.getIn(['timelines', timelineId, 'isPartial'], false),
       hasMore: state.getIn(['timelines', timelineId, 'hasMore']) || !!(includePrivateBluesky && external.get('next')),
-      numPending: getPendingStatusIds(state, { type: timelineId }).size,
+      numPending: pendingStatusIds.size,
     };
   };
 

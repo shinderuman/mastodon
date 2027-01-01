@@ -3,7 +3,7 @@ import { List as ImmutableList, OrderedSet as ImmutableOrderedSet, fromJS } from
 import { PRIVATE_BLUESKY_FETCH_SUCCESS } from '../../../../actions/private_bluesky';
 import { TIMELINE_EXPAND_SUCCESS, TIMELINE_UPDATE, TIMELINE_LOAD_PENDING, TIMELINE_SCROLL_TOP } from '../../../../actions/timelines';
 import timelines from '../../../../reducers/timelines';
-import { hasUnreadPrivateBluesky, matchesPrivateBlueskyColumnTags, mergePrivateBlueskyTimeline, privateBlueskyPostId } from '../private_bluesky';
+import { countUnreadPrivateBluesky, hasUnreadPrivateBluesky, matchesPrivateBlueskyColumnTags, mergePrivateBlueskyTimeline, privateBlueskyPostId } from '../private_bluesky';
 
 const snowflake = time => String(BigInt(Date.parse(time)) << BigInt(16));
 
@@ -55,6 +55,7 @@ describe('private Bluesky timeline', () => {
     }).setIn(['status_lists', 'privateBluesky', 'sources'], [{ did: 'chosen' }])
       .setIn(['status_lists', 'privateBluesky', 'items'], ImmutableOrderedSet([visible, filtered]));
     expect(hasUnreadPrivateBluesky(root.set('timelines', state), timeline, 'StabilityAI')).toBe(true);
+    expect(countUnreadPrivateBluesky(root.set('timelines', state), timeline, 'StabilityAI')).toBe(1);
     expect(hasUnreadPrivateBluesky(root.set('timelines', state), timeline, 'StabilityAI', { none: [{ value: 'StabilityAI' }] })).toBe(false);
     state = timelines(state, { type: TIMELINE_SCROLL_TOP, timeline, top: true });
     expect(hasUnreadPrivateBluesky(root.set('timelines', state), timeline, 'StabilityAI')).toBe(false);
@@ -74,10 +75,12 @@ describe('private Bluesky timeline', () => {
     const refresh = { type: TIMELINE_EXPAND_SUCCESS, timeline, statuses: [{ id: fresh }, { id: old }], refreshLatest: true };
     state = timelines(state, refresh);
     expect(state.getIn([timeline, 'unread'])).toBe(1);
+    expect(state.getIn([timeline, 'unreadIds']).toArray()).toEqual([fresh]);
     state = timelines(state, refresh);
     expect(state.getIn([timeline, 'unread'])).toBe(1);
     state = timelines(state, { type: TIMELINE_SCROLL_TOP, timeline, top: true });
     expect(state.getIn([timeline, 'unread'])).toBe(0);
+    expect(state.getIn([timeline, 'unreadIds']).size).toBe(0);
   });
 
   it('prepends live arrivals from both services in the order they become visible', () => {

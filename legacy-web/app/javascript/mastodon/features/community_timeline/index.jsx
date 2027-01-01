@@ -35,7 +35,7 @@ const mapStateToProps = (state, { columnId }) => {
   const timelineState = state.getIn(['timelines', `community${onlyMedia ? ':media' : ''}`]);
 
   return {
-    hasUnread: !!timelineState && timelineState.get('unread') > 0,
+    unreadCount: timelineState?.get('unread') ?? 0,
     onlyMedia,
   };
 };
@@ -50,7 +50,7 @@ class CommunityTimeline extends PureComponent {
     dispatch: PropTypes.func.isRequired,
     columnId: PropTypes.string,
     intl: PropTypes.object.isRequired,
-    hasUnread: PropTypes.bool,
+    unreadCount: PropTypes.number,
     multiColumn: PropTypes.bool,
     onlyMedia: PropTypes.bool,
   };
@@ -121,7 +121,7 @@ class CommunityTimeline extends PureComponent {
   };
 
   render () {
-    const { intl, hasUnread, columnId, multiColumn, onlyMedia } = this.props;
+    const { intl, unreadCount, columnId, multiColumn, onlyMedia } = this.props;
     const { signedIn, permissions } = this.props.identity;
     const pinned = !!columnId;
 
@@ -142,7 +142,8 @@ class CommunityTimeline extends PureComponent {
         <ColumnHeader
           icon='users'
           iconComponent={PeopleIcon}
-          active={hasUnread}
+          active={unreadCount > 0}
+          unreadCount={unreadCount}
           title={intl.formatMessage(messages.title)}
           onPin={this.handlePin}
           onMove={this.handleMove}

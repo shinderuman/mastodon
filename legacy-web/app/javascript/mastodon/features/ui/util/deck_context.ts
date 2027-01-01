@@ -48,8 +48,8 @@ export interface DeckColumnContextValue {
   targets: DeckSplitTarget[];
   scrollPositions: Map<string, boolean>;
   scrollPositionsChanged?: () => void;
-  pendingUnread?: boolean;
-  setPendingUnread?: (pending: boolean) => void;
+  unreadCounts?: Map<string, number>;
+  setUnreadCount?: (scope: string, count: number | undefined) => void;
 }
 
 export const DeckColumnContext = createContext<DeckColumnContextValue | null>(

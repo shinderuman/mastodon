@@ -27,7 +27,7 @@ import { WithRouterPropTypes } from 'mastodon/utils/react_router';
 
 const mapStateToProps = (state, props) => ({
   list: state.getIn(['lists', props.params.id]),
-  hasUnread: state.getIn(['timelines', `list:${props.params.id}`, 'unread']) > 0,
+  unreadCount: state.getIn(['timelines', `list:${props.params.id}`, 'unread'], 0),
 });
 
 class ListTimeline extends PureComponent {
@@ -36,7 +36,7 @@ class ListTimeline extends PureComponent {
     params: PropTypes.object.isRequired,
     dispatch: PropTypes.func.isRequired,
     columnId: PropTypes.string,
-    hasUnread: PropTypes.bool,
+    unreadCount: PropTypes.number,
     multiColumn: PropTypes.bool,
     list: PropTypes.oneOfType([ImmutablePropTypes.map, PropTypes.bool]),
     intl: PropTypes.object.isRequired,
@@ -113,7 +113,7 @@ class ListTimeline extends PureComponent {
   };
 
   render () {
-    const { hasUnread, columnId, multiColumn, list } = this.props;
+    const { unreadCount, columnId, multiColumn, list } = this.props;
     const { id } = this.props.params;
     const pinned = !!columnId;
     const title  = list ? list.get('title') : id;
@@ -137,7 +137,8 @@ class ListTimeline extends PureComponent {
         <ColumnHeader
           icon='list-ul'
           iconComponent={ListAltIcon}
-          active={hasUnread}
+          active={unreadCount > 0}
+          unreadCount={unreadCount}
           title={title}
           onPin={this.handlePin}
           onMove={this.handleMove}

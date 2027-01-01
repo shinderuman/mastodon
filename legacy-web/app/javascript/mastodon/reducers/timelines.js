@@ -36,6 +36,7 @@ const initialState = ImmutableMap();
 
 const initialTimeline = ImmutableMap({
   unread: 0,
+  unreadIds: ImmutableOrderedSet(),
   online: false,
   top: true,
   retainItems: false,
@@ -63,8 +64,6 @@ const prependMixedLiveIds = (map, ids) => {
 };
 
 const recordRecentNativeItems = (previous, current, timeline) => {
-  if (!isMixedHashtagTimeline(timeline)) return current;
-
   const oldItems = previous.getIn([timeline, 'items'], ImmutableList());
   const firstId = oldItems.find(id => !isNonStatusId(id));
   return current.update(timeline, map => {
@@ -73,9 +72,12 @@ const recordRecentNativeItems = (previous, current, timeline) => {
       .filterNot(id => oldItems.includes(id));
     const oldPending = previous.getIn([timeline, 'pendingItems'], ImmutableList());
     const pending = map.get('pendingItems').filter(id => !isNonStatusId(id) && !oldPending.includes(id) && !oldItems.includes(id));
-    const visibleUnread = !map.get('top') || map.get('retainItems') ? ids.filterNot(id => oldPending.includes(id)).size : 0;
-    const updated = pending.size || visibleUnread ? map.update('unread', unread => unread + pending.size + visibleUnread) : map;
-    return prependMixedLiveIds(updated, ids);
+    const visibleUnread = firstId && (!map.get('top') || map.get('retainItems')) ? ids.filterNot(id => oldPending.includes(id)) : ImmutableList();
+    const newUnread = pending.concat(visibleUnread);
+    const updated = newUnread.isEmpty() ? map : map
+      .update('unread', unread => unread + newUnread.size)
+      .update('unreadIds', ImmutableOrderedSet(), unreadIds => unreadIds.union(newUnread));
+    return isMixedHashtagTimeline(timeline) ? prependMixedLiveIds(updated, ids) : updated;
   });
 };
 
@@ -154,7 +156,10 @@ const updateTimeline = (state, timeline, status, usePendingItems) => {
       return state;
     }
 
-    return state.update(timeline, initialTimeline, map => map.update('pendingItems', list => list.unshift(status.get('id'))).update('unread', unread => unread + 1));
+    return state.update(timeline, initialTimeline, map => map
+      .update('pendingItems', list => list.unshift(status.get('id')))
+      .update('unread', unread => unread + 1)
+      .update('unreadIds', ImmutableOrderedSet(), ids => ids.add(status.get('id'))));
   }
 
   const ids        = state.getIn([timeline, 'items'], ImmutableList());
@@ -172,7 +177,10 @@ const updateTimeline = (state, timeline, status, usePendingItems) => {
   const retainedIds = top && !retainItems && ids.size > retentionLimit ? ids.take(retainedAfterTrim) : ids;
 
   return state.update(timeline, initialTimeline, map => map.withMutations(mMap => {
-    if (!top || retainItems) mMap.set('unread', unread + 1);
+    if (!top || retainItems) {
+      mMap.set('unread', unread + 1);
+      mMap.update('unreadIds', ImmutableOrderedSet(), ids => ids.add(status.get('id')));
+    }
     mMap.set('items', retainedIds.unshift(status.get('id')));
     if (isMixedHashtagTimeline(timeline)) prependMixedLiveIds(mMap, ImmutableList([status.get('id')]));
   }));
@@ -225,7 +233,10 @@ const filterTimeline = (timeline, state, relationship, statuses) => {
 
 const updateTop = (state, timeline, top, retainItems = false) => {
   return state.update(timeline, initialTimeline, map => map.withMutations(mMap => {
-    if (top) mMap.set('unread', mMap.get('pendingItems').size).delete('blueskyUnreadIds');
+    if (top) {
+      const pending = mMap.get('pendingItems').filterNot(isNonStatusId);
+      mMap.set('unread', pending.size).set('unreadIds', pending.toOrderedSet()).delete('blueskyUnreadIds');
+    }
     mMap.set('top', top).set('retainItems', retainItems);
   }));
 };
@@ -256,7 +267,8 @@ export default function timelines(state = initialState, action) {
   case TIMELINE_LOAD_PENDING:
     return state.update(action.timeline, initialTimeline, map => {
       const pending = map.get('pendingItems');
-      const updated = map.update('items', list => pending.concat(list.take(40))).set('pendingItems', ImmutableList()).set('unread', 0);
+      let updated = map.update('items', list => pending.concat(list.take(40))).set('pendingItems', ImmutableList()).set('unread', 0);
+      if (map.get('top') && !map.get('retainItems')) updated = updated.set('unreadIds', ImmutableOrderedSet());
       return isMixedHashtagTimeline(action.timeline) ? prependMixedLiveIds(updated, pending.filterNot(isNonStatusId)) : updated;
     });
   case TIMELINE_EXPAND_REQUEST:
@@ -280,7 +292,7 @@ export default function timelines(state = initialState, action) {
       action.timeline,
       initialTimeline,
       map => {
-        const cleared = map.set('isPartial', true).set('items', ImmutableList()).set('pendingItems', ImmutableList()).set('unread', 0).delete('blueskyUnreadIds');
+        const cleared = map.set('isPartial', true).set('items', ImmutableList()).set('pendingItems', ImmutableList()).set('unread', 0).set('unreadIds', ImmutableOrderedSet()).delete('blueskyUnreadIds');
         return map.has('mixedLiveIds') ? cleared.update('mixedLiveIds', ids => ids.filter(privateBlueskyPostId)) : cleared;
       },
     );
