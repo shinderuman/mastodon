@@ -3,7 +3,7 @@
 require 'rails_helper'
 
 RSpec.describe TagDiscoveryReviewSampleWorker do
-  let(:owner) { Fabricate(:admin_user).account }
+  let(:owner) { Fabricate(:owner_user).account }
   let(:bot) { Fabricate(:user).account }
   let(:config) { TagDiscoveryConfig.create!(owner: owner, follow_account: bot, column_uuid: 'column-id') }
   let!(:record) { config.accounts_for_following.create!(tag_discovery_config: config, acct: 'artist@home.example', source_host: 'example.com') }

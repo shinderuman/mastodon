@@ -3,7 +3,7 @@
 require 'rails_helper'
 
 RSpec.describe 'Tag discovery settings' do
-  let(:owner) { Fabricate(:admin_user) }
+  let(:owner) { Fabricate(:owner_user) }
   let(:following_user) { Fabricate(:user, account_attributes: { username: 'follow_bot' }) }
   let(:column_uuid) { 'a0c43a24-1644-4eee-9dc6-7ce7011422b7' }
   let(:path) { "/api/web/tag_discovery/#{column_uuid}" }
@@ -31,7 +31,7 @@ RSpec.describe 'Tag discovery settings' do
     expect(response).to have_http_status(404)
   end
 
-  context 'as the administrator' do
+  context 'with the administrator permission' do
     before { sign_in owner }
 
     it 'displays defaults without starting discovery' do
