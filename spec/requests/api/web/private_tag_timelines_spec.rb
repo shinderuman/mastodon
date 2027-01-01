@@ -3,7 +3,7 @@
 require 'rails_helper'
 
 RSpec.describe 'Private tag timelines' do
-  let(:owner) { Fabricate(:admin_user) }
+  let(:owner) { Fabricate(:owner_user) }
   let(:following_user) { Fabricate(:user) }
   let(:author) { Fabricate(:account, domain: 'example.com') }
   let(:tag) { Fabricate(:tag, name: 'stabilityai') }
@@ -29,7 +29,7 @@ RSpec.describe 'Private tag timelines' do
 
   it 'keeps pagination headers bounded when numerous tags are selected' do
     sign_in owner
-    long_tags = Array.new(15) { |index| "#{'あ' * 100}#{index}" }
+    long_tags = Array.new(20) { |index| "#{'あ' * 100}#{index}" }
     get path, params: { include_unlisted: true, include_followers: true, any: long_tags, none: long_tags, limit: 1 }
 
     expect(response).to have_http_status(200)

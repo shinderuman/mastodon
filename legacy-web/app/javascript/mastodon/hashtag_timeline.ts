@@ -6,4 +6,4 @@ export const expandedHashtagTimeline = {
 };
 
 export const mediaOnlyHashtags = ['文鳥', 'gochisou_photo'];
-export const maxAdditionalHashtags = 15;
+export const maxAdditionalHashtags = 20;

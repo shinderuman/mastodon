@@ -404,7 +404,10 @@ export const TagDiscoveryConfiguration: React.FC<{
   );
 };
 
-export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({ columnUuid }) => {
+export const TagDiscoverySettings: React.FC<{
+  columnUuid: string;
+  onPendingCountChange?: (count: number | undefined) => void;
+}> = ({ columnUuid, onPendingCountChange }) => {
   const history = useAppHistory();
   const openDeckReview = useContext(DeckReviewContext);
   const [config, setConfig] = useState<DiscoveryConfig>();
@@ -414,9 +417,17 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({ columnU
     const controller = new AbortController();
     const refresh = async () => {
       try {
-        const { data } = await api().get<DiscoveryConfig>(path, { signal: controller.signal });
-        if (!controller.signal.aborted) setConfig(data);
+        const { data } = await api().get<DiscoveryConfig>(path, {
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) {
+          setConfig(data);
+          onPendingCountChange?.(
+            data.saved ? data.review_pending_count : undefined,
+          );
+        }
       } catch {
+        if (!controller.signal.aborted) onPendingCountChange?.(undefined);
         // The management screen can load the configuration directly.
       }
     };
@@ -426,22 +437,30 @@ export const TagDiscoverySettings: React.FC<{ columnUuid: string }> = ({ columnU
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [path]);
+  }, [onPendingCountChange, path]);
 
   const open = useCallback(() => {
     const initialSection = config?.saved ? undefined : 'settings';
     if (openDeckReview) {
       openDeckReview({ columnUuid, provider: 'follow', initialSection });
     } else {
-      history.push(`/tag_discovery/${encodeURIComponent(columnUuid)}/candidates${initialSection ? '?section=settings' : ''}`);
+      history.push(
+        `/tag_discovery/${encodeURIComponent(columnUuid)}/candidates${initialSection ? '?section=settings' : ''}`,
+      );
     }
   }, [columnUuid, config?.saved, history, openDeckReview]);
 
   return (
     <div className='deck-column-settings'>
-      <button type='button' className='button private-bluesky-review-link' onClick={open}>
-        <FormattedMessage id='deck.management.open' defaultMessage='Open feed management' />
-        {config?.saved && <span>{config.review_pending_count.toLocaleString()}</span>}
+      <button
+        type='button'
+        className='button private-bluesky-review-link'
+        onClick={open}
+      >
+        <FormattedMessage
+          id='deck.management.open'
+          defaultMessage='Open feed management'
+        />
       </button>
     </div>
   );

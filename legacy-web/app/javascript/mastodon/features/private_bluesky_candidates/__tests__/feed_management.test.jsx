@@ -25,7 +25,10 @@ vi.mock('mastodon/actions/private_bluesky', async (importOriginal) => ({
   fetchPrivateBlueskyPosts: () => ({ type: 'TEST_REFRESH' }),
   setPrivateBlueskyPostHidden: (id, hidden) => async () => requests.unhide(id, hidden),
 }));
-vi.mock('mastodon/components/column_header', () => ({ ColumnHeader: ({ title }) => <header>{title}</header> }));
+vi.mock('mastodon/components/column_header', () => ({
+  // eslint-disable-next-line react/prop-types -- The mock only displays the supplied title.
+  ColumnHeader: ({ title }) => <header>{title}</header>,
+}));
 vi.mock('@unhead/react/helmet', () => ({ Helmet: () => null }));
 
 const configPath = '/api/web/tag_discovery/test-column';
@@ -92,9 +95,12 @@ it('opens the exact Follow Bot candidate passed from a split timeline', async ()
   expect(requests.get).toHaveBeenCalledWith(`${configPath}/candidates`, expect.objectContaining({ params:expect.objectContaining({ state:'followed', candidate_id:'21', resume_id:'21' }) }));
 });
 
-it('adds the account from column settings without navigating to review', async () => {
+it('adds the account from Bluesky patrol settings without showing the form in column settings', async () => {
   const store = configureStore({ reducer: () => fromJS({ settings:{ privateBlueskyEnabled:true }, status_lists:{ privateBluesky:{ sources:[] } } }), middleware:getDefaultMiddleware => getDefaultMiddleware({ immutableCheck:false, serializableCheck:false }) });
-  render(<Provider store={store}><PrivateBlueskySettings /></Provider>);
+  const column = render(<Provider store={store}><PrivateBlueskySettings /></Provider>);
+  expect(screen.queryByRole('textbox', { name:'Bluesky handle' })).toBeNull();
+  column.unmount();
+  render(<Provider store={store}><PrivateBlueskyCandidates initialProvider='bluesky' initialSection='settings' /></Provider>);
   const input = await screen.findByRole('textbox', { name:'Bluesky handle' });
   fireEvent.change(input, { target: { value:'https://bsky.app/profile/newartist.bsky.social' } });
   fireEvent.click(screen.getByRole('button', { name:'Add account' }));
@@ -186,4 +192,18 @@ it('keeps a single management entry in the column and opens unsaved configuratio
   expect(screen.queryByRole('textbox', { name: 'Server domain' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Open feed management' }));
   expect(open).toHaveBeenCalledWith({ columnUuid: 'new-column', provider: 'follow', initialSection: 'settings' });
+});
+
+
+it('reports pending counts for the column tabs and keeps the management buttons free of counts', async () => {
+  const store = configureStore({ reducer: () => fromJS({ settings:{ privateBlueskyEnabled:true }, status_lists:{ privateBluesky:{ sources:[] } } }), middleware:getDefaultMiddleware => getDefaultMiddleware({ immutableCheck:false, serializableCheck:false }) });
+  const blueskyCount = vi.fn();
+  const followCount = vi.fn();
+  requests.get.mockImplementation(async path => ({
+    data: path === configPath ? { saved:true, review_pending_count:7 } : { counts:{ pending:3 } },
+  }));
+  render(<Provider store={store}><PrivateBlueskySettings onPendingCountChange={blueskyCount} /><TagDiscoverySettings columnUuid='test-column' onPendingCountChange={followCount} /></Provider>);
+  await waitFor(() => expect(blueskyCount).toHaveBeenCalledWith(3));
+  await waitFor(() => expect(followCount).toHaveBeenCalledWith(7));
+  expect(screen.getAllByRole('button', {name:'Open feed management'})).toHaveLength(2);
 });

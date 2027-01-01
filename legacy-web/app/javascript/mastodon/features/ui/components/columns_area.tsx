@@ -218,7 +218,7 @@ export const ColumnsArea = forwardRef<
       columnUuid: tagReview?.[1] ?? new URLSearchParams(search).get('column_uuid') ?? undefined,
       provider: tagReview ? 'follow' : 'bluesky',
       initialSection:
-        tagReview && new URLSearchParams(search).get('section') === 'settings'
+        new URLSearchParams(search).get('section') === 'settings'
           ? 'settings'
           : undefined,
       candidateDid: tagReview

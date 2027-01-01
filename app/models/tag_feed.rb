@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class TagFeed < PublicFeed
-  LIMIT_PER_MODE = 15
+  LIMIT_PER_MODE = 20
 
   # @param [Tag] tag
   # @param [Account] account
@@ -50,7 +50,7 @@ class TagFeed < PublicFeed
   end
 
   def tagged_with_any_scope
-    Status.group(:id).tagged_with(tags_for(Array(@tag.name) | Array(options[:any])))
+    Status.group(:id).tagged_with(tags_for(Array(@tag.name) | Array(options[:any]), limit: LIMIT_PER_MODE + 1))
   end
 
   def tagged_with_all_scope
@@ -69,7 +69,7 @@ class TagFeed < PublicFeed
     scope
   end
 
-  def tags_for(names)
-    Tag.matching_name(Array(names).take(LIMIT_PER_MODE)).pluck(:id) if names.present?
+  def tags_for(names, limit: LIMIT_PER_MODE)
+    Tag.matching_name(Array(names).take(limit)).pluck(:id) if names.present?
   end
 end

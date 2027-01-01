@@ -31,6 +31,7 @@ import type {
   DeckReviewProvider,
   DeckReviewTab,
 } from '../ui/util/deck_context';
+import { PrivateBlueskyConfiguration } from '../ui/components/private_bluesky_settings';
 import { TagDiscoveryConfiguration } from '../ui/components/tag_discovery_settings';
 import { getOurtImages } from '../ui/util/ourt_ai';
 
@@ -1811,7 +1812,7 @@ const PrivateBlueskyCandidates: React.FC<{
   const [followCandidate, setFollowCandidate] = useState(initialFollowCandidate);
   const requestedSettings =
     initialSection === 'settings' ||
-    (new URLSearchParams(search).get('section') === 'settings' && !!requestedColumn);
+    new URLSearchParams(search).get('section') === 'settings';
   const [section, setSection] = useState<ManagementSection>(
     requestedSettings ? 'settings' : 'review',
   );
@@ -2038,17 +2039,6 @@ const PrivateBlueskyCandidates: React.FC<{
                     defaultMessage='Excluded accounts'
                   />
                 </button>
-                <button
-                  type='button'
-                  value='settings'
-                  aria-pressed={section === 'settings'}
-                  onClick={changeSection}
-                >
-                  <FormattedMessage
-                    id='deck.management.patrol_settings'
-                    defaultMessage='Patrol settings'
-                  />
-                </button>
               </>
             ) : (
               <button
@@ -2063,6 +2053,17 @@ const PrivateBlueskyCandidates: React.FC<{
                 />
               </button>
             )}
+            <button
+              type='button'
+              value='settings'
+              aria-pressed={section === 'settings'}
+              onClick={changeSection}
+            >
+              <FormattedMessage
+                id='deck.management.patrol_settings'
+                defaultMessage='Patrol settings'
+              />
+            </button>
           </div>
           {follow && loading ? (
             <div className='empty-column-indicator'>
@@ -2124,6 +2125,12 @@ const PrivateBlueskyCandidates: React.FC<{
             />
           ) : !follow && section === 'hidden' ? (
             <HiddenBlueskyPosts />
+          ) : !follow && section === 'settings' ? (
+            <div className='scrollable feed-management__records'>
+              <div className='feed-management__configuration-form'>
+                <PrivateBlueskyConfiguration />
+              </div>
+            </div>
           ) : null}
         </>
       )}

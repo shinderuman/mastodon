@@ -32,6 +32,30 @@ RSpec.describe TagFeed do
       expect(results).to_not include both
     end
 
+    it 'accepts all twenty additional tags along with the primary tag in any mode' do
+      tags = Array.new(21) { |n| Fabricate(:tag, name: "additional#{n}") }
+      last_included = Fabricate(:status, tags: [tags[19]])
+      over_limit = Fabricate(:status, tags: [tags[20]])
+
+      results = described_class.new(tag_cats, nil, any: tags.map(&:name)).get(20)
+
+      expect(results).to include(status_tagged_with_cats, last_included)
+      expect(results).not_to include(over_limit)
+    end
+
+    it 'accepts twenty required and excluded tags independently' do
+      required = Array.new(20) { |n| Fabricate(:tag, name: "required#{n}") }
+      excluded = Array.new(20) { |n| Fabricate(:tag, name: "excluded#{n}") }
+      matching = Fabricate(:status, tags: [tag_cats, *required])
+      missing_last = Fabricate(:status, tags: [tag_cats, *required.take(19)])
+      has_last_exclusion = Fabricate(:status, tags: [tag_cats, *required, excluded.last])
+
+      results = described_class.new(tag_cats, nil, all: required.map(&:name), none: excluded.map(&:name)).get(20)
+
+      expect(results).to include(matching)
+      expect(results).not_to include(missing_last, has_last_exclusion)
+    end
+
     it 'ignores an invalid mode' do
       results = described_class.new(tag_cats, nil, wark: [tag_dogs.name]).get(20)
       expect(results).to     include status_tagged_with_cats

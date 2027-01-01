@@ -185,6 +185,9 @@ export const ColumnHeader: React.FC<Props> = ({
   const [collapsed, setCollapsed] = useState(true);
   const [animating, setAnimating] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('standard');
+  const [blueskyPending, setBlueskyPending] = useState<number>();
+  const [followPending, setFollowPending] = useState<number>();
+  const pendingByTab = { bluesky: blueskyPending, discovery: followPending };
 
   const selectSettings = useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -338,6 +341,12 @@ export const ColumnHeader: React.FC<Props> = ({
             onClick={selectSettings}
           >
             <FormattedMessage {...settingsTabs[tab]} />
+            {(tab === 'bluesky' || tab === 'discovery') &&
+              !!pendingByTab[tab] && (
+                <span className='deck-settings-tabs__badge'>
+                  {intl.formatNumber(pendingByTab[tab] ?? 0)}
+                </span>
+              )}
           </button>
         ))}
       </div>
@@ -381,7 +390,10 @@ export const ColumnHeader: React.FC<Props> = ({
           hidden={activeSettingsTab !== 'bluesky'}
         >
           <div className='deck-column-settings'>
-            <PrivateBlueskySettings columnUuid={deck.uuid} />
+            <PrivateBlueskySettings
+              columnUuid={deck.uuid}
+              onPendingCountChange={setBlueskyPending}
+            />
           </div>
         </div>
       )}
@@ -390,7 +402,10 @@ export const ColumnHeader: React.FC<Props> = ({
           className='column-header__collapsible__extra deck-settings-extension'
           hidden={activeSettingsTab !== 'discovery'}
         >
-          <TagDiscoverySettings columnUuid={deck.uuid} />
+          <TagDiscoverySettings
+            columnUuid={deck.uuid}
+            onPendingCountChange={setFollowPending}
+          />
         </div>
       )}
     </>

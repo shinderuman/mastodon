@@ -21,21 +21,14 @@ import {
   selectPrivateBlueskySources,
 } from '../util/private_bluesky';
 
-export const PrivateBlueskySettings: React.FC<{ columnUuid?: string }> = ({
-  columnUuid,
-}) => {
+export const PrivateBlueskyConfiguration: React.FC = () => {
   const dispatch = useAppDispatch();
-  const history = useAppHistory();
-  const openDeckReview = useContext(DeckReviewContext);
-  const enabled = useAppSelector(selectPrivateBlueskyEnabled);
   const discoveryEnabled = useAppSelector(selectPrivateBlueskyDiscoveryEnabled);
   const discoveryTag = useAppSelector(selectPrivateBlueskyDiscoveryTag);
-  const sources = useAppSelector(selectPrivateBlueskySources);
   const [handle, setHandle] = useState('');
   const [adding, setAdding] = useState(false);
   const handleInputId = useId();
   const [tagDraft, setTagDraft] = useState(discoveryTag);
-  const [pending, setPending] = useState<number>();
   const tagInputId = useId();
   const normalizedTagDraft = tagDraft
     .trim()
@@ -70,28 +63,6 @@ export const PrivateBlueskySettings: React.FC<{ columnUuid?: string }> = ({
     setTagDraft(discoveryTag);
   }, [discoveryTag]);
 
-  useEffect(() => {
-    if (!enabled) return;
-    let cancelled = false;
-    const refresh = async () => {
-      try {
-        const { data } = await api().get<{ counts: { pending: number } }>(
-          '/api/web/private_bluesky/candidates',
-          { params: { limit: 1 } },
-        );
-        if (!cancelled) setPending(data.counts.pending);
-      } catch {
-        if (!cancelled) setPending(undefined);
-      }
-    };
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 60_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [enabled, sources]);
-
   const handleDiscoveryEnable = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
       dispatch(
@@ -100,18 +71,6 @@ export const PrivateBlueskySettings: React.FC<{ columnUuid?: string }> = ({
     },
     [dispatch],
   );
-  const handleReview = useCallback(() => {
-    if (openDeckReview)
-      openDeckReview({
-        columnUuid,
-        provider: 'bluesky',
-      });
-    else
-      history.push(
-        `/bluesky/candidates${columnUuid ? `?column_uuid=${encodeURIComponent(columnUuid)}` : ''}`,
-      );
-  }, [columnUuid, history, openDeckReview]);
-
   const addAccount = useCallback(async () => {
     if (adding || !handle.trim()) return;
     setAdding(true);
@@ -151,12 +110,139 @@ export const PrivateBlueskySettings: React.FC<{ columnUuid?: string }> = ({
     void addAccount();
   }, [addAccount]);
 
+  return (
+    <div className='deck-column-settings'>
+      <section className='deck-discovery-management'>
+        <h3 className='deck-settings-heading'>
+          <FormattedMessage
+            id='deck.private_bluesky.discovery'
+            defaultMessage='Follow candidate discovery'
+          />
+        </h3>
+        <label className='deck-column-settings__check'>
+          <input
+            type='checkbox'
+            checked={discoveryEnabled}
+            onChange={handleDiscoveryEnable}
+          />
+          <FormattedMessage
+            id='deck.private_bluesky.discovery_enable'
+            defaultMessage='Discover follow candidates'
+          />
+        </label>
+        <label htmlFor={tagInputId}>
+          <FormattedMessage
+            id='deck.private_bluesky.discovery_tag'
+            defaultMessage='Candidate discovery hashtag'
+          />
+        </label>
+        <div className='private-bluesky-discovery-tag'>
+          <input
+            id={tagInputId}
+            type='text'
+            value={tagDraft}
+            maxLength={129}
+            onChange={handleTagChange}
+            onKeyDown={handleTagKeyDown}
+          />
+          <button
+            type='button'
+            className='text-btn'
+            onClick={saveDiscoveryTag}
+            disabled={tagInvalid || normalizedTagDraft === discoveryTag}
+          >
+            <FormattedMessage
+              id='deck.private_bluesky.save_discovery_tag'
+              defaultMessage='Save tag'
+            />
+          </button>
+        </div>
+        <div>
+          <FormattedMessage
+            id='deck.private_bluesky.content_tags'
+            defaultMessage='Posts and review samples use the hashtag column’s tag settings.'
+          />
+        </div>
+      </section>
+      <label htmlFor={handleInputId}>
+        <FormattedMessage
+          id='deck.private_bluesky.handle'
+          defaultMessage='Bluesky handle'
+        />
+      </label>
+      <input
+        id={handleInputId}
+        type='text'
+        placeholder='example.bsky.social / https://bsky.app/profile/…'
+        value={handle}
+        disabled={adding}
+        onChange={handleAccountChange}
+        onKeyDown={handleAccountKeyDown}
+      />
+      <button
+        type='button'
+        className='text-btn'
+        disabled={adding || !handle.trim()}
+        onClick={handleAddAccount}
+      >
+        <FormattedMessage
+          id='deck.private_bluesky.add'
+          defaultMessage='Add account'
+        />
+      </button>
+    </div>
+  );
+};
+
+export const PrivateBlueskySettings: React.FC<{
+  columnUuid?: string;
+  onPendingCountChange?: (count: number | undefined) => void;
+}> = ({ columnUuid, onPendingCountChange }) => {
+  const dispatch = useAppDispatch();
+  const history = useAppHistory();
+  const openDeckReview = useContext(DeckReviewContext);
+  const enabled = useAppSelector(selectPrivateBlueskyEnabled);
+  const sources = useAppSelector(selectPrivateBlueskySources);
+
+  useEffect(() => {
+    if (!enabled) {
+      onPendingCountChange?.(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const { data } = await api().get<{ counts: { pending: number } }>(
+          '/api/web/private_bluesky/candidates',
+          { params: { limit: 1 }, signal: controller.signal },
+        );
+        if (!controller.signal.aborted)
+          onPendingCountChange?.(data.counts.pending);
+      } catch {
+        if (!controller.signal.aborted) onPendingCountChange?.(undefined);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 60_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [enabled, onPendingCountChange, sources]);
+
   const handleEnable = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
       dispatch(changeSetting(['privateBlueskyEnabled'], event.target.checked));
     },
     [dispatch],
   );
+  const handleReview = useCallback(() => {
+    if (openDeckReview) openDeckReview({ columnUuid, provider: 'bluesky' });
+    else
+      history.push(
+        `/bluesky/candidates${columnUuid ? `?column_uuid=${encodeURIComponent(columnUuid)}` : ''}`,
+      );
+  }, [columnUuid, history, openDeckReview]);
 
   return (
     <>
@@ -173,60 +259,6 @@ export const PrivateBlueskySettings: React.FC<{ columnUuid?: string }> = ({
           defaultMessage='Enable Bluesky'
         />
       </label>
-      {enabled && (
-        <section className='deck-discovery-management'>
-          <h3 className='deck-settings-heading'>
-            <FormattedMessage
-              id='deck.private_bluesky.discovery'
-              defaultMessage='Follow candidate discovery'
-            />
-          </h3>
-          <label className='deck-column-settings__check'>
-            <input
-              type='checkbox'
-              checked={discoveryEnabled}
-              onChange={handleDiscoveryEnable}
-            />
-            <FormattedMessage
-              id='deck.private_bluesky.discovery_enable'
-              defaultMessage='Discover follow candidates'
-            />
-          </label>
-          <label htmlFor={tagInputId}>
-            <FormattedMessage
-              id='deck.private_bluesky.discovery_tag'
-              defaultMessage='Candidate discovery hashtag'
-            />
-          </label>
-          <div className='private-bluesky-discovery-tag'>
-            <input
-              id={tagInputId}
-              type='text'
-              value={tagDraft}
-              maxLength={129}
-              onChange={handleTagChange}
-              onKeyDown={handleTagKeyDown}
-            />
-            <button
-              type='button'
-              className='text-btn'
-              onClick={saveDiscoveryTag}
-              disabled={tagInvalid || normalizedTagDraft === discoveryTag}
-            >
-              <FormattedMessage
-                id='deck.private_bluesky.save_discovery_tag'
-                defaultMessage='Save tag'
-              />
-            </button>
-          </div>
-          <div>
-            <FormattedMessage
-              id='deck.private_bluesky.content_tags'
-              defaultMessage='Posts and review samples use the hashtag column’s tag settings.'
-            />
-          </div>
-        </section>
-      )}
       <button
         type='button'
         className='button private-bluesky-review-link'
@@ -236,40 +268,7 @@ export const PrivateBlueskySettings: React.FC<{ columnUuid?: string }> = ({
           id='deck.management.open'
           defaultMessage='Open feed management'
         />
-        {enabled && pending !== undefined && (
-          <span>{pending.toLocaleString()}</span>
-        )}
       </button>
-      {enabled && (
-        <>
-          <label htmlFor={handleInputId}>
-            <FormattedMessage
-              id='deck.private_bluesky.handle'
-              defaultMessage='Bluesky handle'
-            />
-          </label>
-          <input
-            id={handleInputId}
-            type='text'
-            placeholder='example.bsky.social / https://bsky.app/profile/…'
-            value={handle}
-            disabled={adding}
-            onChange={handleAccountChange}
-            onKeyDown={handleAccountKeyDown}
-          />
-          <button
-            type='button'
-            className='text-btn'
-            disabled={adding || !handle.trim()}
-            onClick={handleAddAccount}
-          >
-            <FormattedMessage
-              id='deck.private_bluesky.add'
-              defaultMessage='Add account'
-            />
-          </button>
-        </>
-      )}
     </>
   );
 };
