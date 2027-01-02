@@ -5,16 +5,8 @@ class DeckNiconicoCredential < ApplicationRecord
 
   belongs_to :user
 
-  def issue_pairing_token!
-    token = SecureRandom.hex(32)
-    with_lock do
-      update!(pairing_token_digest: self.class.digest(token), pairing_expires_at: 5.minutes.from_now)
-    end
-    token
-  end
-
-  def pairing_valid?(digest)
-    pairing_token_digest == digest && pairing_expires_at&.future? && user.functional?
+  def sync_authorized?(digest)
+    sync_token_digest == digest && user.functional?
   end
 
   def self.digest(token)

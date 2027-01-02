@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@/testing/rendering';
 
 import { DeckVideoPlayer } from '../deck_video_player';
 
-const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-vi.mock('mastodon/api', () => ({ default: () => ({ get, post }) }));
+const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock('mastodon/api', () => ({ default: () => ({ post }) }));
 
 const close = vi.fn();
 
@@ -22,7 +22,6 @@ vi.mock('../deck_video_embed', () => ({
 }));
 
 beforeEach(() => {
-  get.mockReset().mockResolvedValue({ data: { connected: false } });
   post.mockReset().mockResolvedValue({ data: { liked: true } });
   localStorage.clear();
   localStorage.setItem('mastodon:deck-video-player:owner', JSON.stringify({
@@ -63,6 +62,7 @@ it('shows the queue in wide mode and lets the user hide it without remounting pl
 
 it('registers a like through the native Mastodon API without a link or userscript', async () => {
   render(<DeckVideoPlayer accountId='owner' open close={close} />);
+  expect(screen.queryByRole('button', { name: 'Update authentication' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Like' }));
   await waitFor(() => expect(post).toHaveBeenCalledWith('/api/web/deck_niconico/like', { video_id: 'ss123' }, { timeout: 20000 }));
   const liked = await screen.findByRole('button', { name: 'Liked' });

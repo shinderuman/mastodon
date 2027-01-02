@@ -46,63 +46,10 @@ export const DeckVideoPlayer: React.FC<{
   const [autoplay, setAutoplay] = useState(false);
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
-  const [nicoConnected, setNicoConnected] = useState(false);
-  const [nicoPairing, setNicoPairing] = useState(false);
-  const [nicoAuthError, setNicoAuthError] = useState(false);
   const [nicoLikes, setNicoLikes] = useState<
     Record<string, 'pending' | 'liked' | 'error' | 'auth'>
   >({});
   const pendingLikes = useRef(new Set<string>());
-  const refreshNicoConnection = useCallback(() => {
-    void api()
-      .get<{ connected: boolean }>('/api/web/deck_niconico')
-      .then(({ data }) => {
-        setNicoConnected(data.connected);
-      })
-      .catch(() => undefined);
-  }, []);
-  useEffect(() => {
-    if (!open) return;
-    refreshNicoConnection();
-    window.addEventListener('focus', refreshNicoConnection);
-    return () => {
-      window.removeEventListener('focus', refreshNicoConnection);
-    };
-  }, [open, refreshNicoConnection]);
-  const pairNico = async () => {
-    setNicoAuthError(false);
-    const popup = window.open('about:blank', '_blank');
-    if (!popup) {
-      setNicoAuthError(true);
-      return;
-    }
-    popup.opener = null;
-    setNicoPairing(true);
-    try {
-      const { data } = await api().post<{ pairing_token: string }>(
-        '/api/web/deck_niconico/pair',
-      );
-      const url = new URL('https://www.nicovideo.jp/my');
-      url.hash = `mastodon-nico-auth=${data.pairing_token}`;
-      popup.location.replace(url.href);
-      setNicoLikes({});
-    } catch {
-      popup.close();
-      setNicoAuthError(true);
-    } finally {
-      setNicoPairing(false);
-    }
-  };
-  const disconnectNico = async () => {
-    try {
-      await api().delete('/api/web/deck_niconico');
-      setNicoConnected(false);
-      setNicoLikes({});
-      setNicoAuthError(false);
-    } catch {
-      setNicoAuthError(true);
-    }
-  };
   const likeNico = async (id: string) => {
     if (pendingLikes.current.has(id) || nicoLikes[id] === 'liked') return;
     pendingLikes.current.add(id);
@@ -113,14 +60,12 @@ export const DeckVideoPlayer: React.FC<{
         { video_id: id },
         { timeout: 20000 },
       );
-      setNicoConnected(true);
       setNicoLikes((previous) => ({ ...previous, [id]: 'liked' }));
     } catch (failure) {
       const code = isAxiosError<{ error?: string }>(failure)
         ? failure.response?.data.error
         : undefined;
       const auth = code === 'not_connected' || code === 'invalid_session';
-      if (auth) setNicoConnected(false);
       setNicoLikes((previous) => ({
         ...previous,
         [id]: auth ? 'auth' : 'error',
@@ -417,89 +362,41 @@ export const DeckVideoPlayer: React.FC<{
             />
           </a>
           {current.provider === 'nico' ? (
-            <>
-              <button
-                type='button'
-                data-nico-like-state={nicoLikes[current.id]}
-                disabled={
-                  nicoLikes[current.id] === 'pending' ||
-                  nicoLikes[current.id] === 'liked'
-                }
-                onClick={() => {
-                  void likeNico(current.id);
-                }}
-              >
-                {nicoLikes[current.id] === 'liked' ? (
-                  <FormattedMessage
-                    id='deck.video.liked'
-                    defaultMessage='Liked'
-                  />
-                ) : nicoLikes[current.id] === 'pending' ? (
-                  <FormattedMessage
-                    id='deck.video.liking'
-                    defaultMessage='Liking…'
-                  />
-                ) : nicoLikes[current.id] === 'auth' ? (
-                  <FormattedMessage
-                    id='deck.video.like_auth'
-                    defaultMessage='Authentication required'
-                  />
-                ) : nicoLikes[current.id] === 'error' ? (
-                  <FormattedMessage
-                    id='deck.video.like_error'
-                    defaultMessage='Like failed'
-                  />
-                ) : (
-                  <FormattedMessage
-                    id='deck.video.like'
-                    defaultMessage='Like'
-                  />
-                )}
-              </button>
-              <button
-                type='button'
-                disabled={nicoPairing}
-                title={intl.formatMessage(
-                  nicoConnected
-                    ? {
-                        id: 'deck.video.nico_connected',
-                        defaultMessage: 'Niconico connected',
-                      }
-                    : {
-                        id: 'deck.video.nico_disconnected',
-                        defaultMessage: 'Niconico not connected',
-                      },
-                )}
-                onClick={() => {
-                  void pairNico();
-                }}
-              >
-                {nicoAuthError ? (
-                  <FormattedMessage
-                    id='deck.video.nico_auth_error'
-                    defaultMessage='Retry authentication'
-                  />
-                ) : (
-                  <FormattedMessage
-                    id='deck.video.nico_auth'
-                    defaultMessage='Update authentication'
-                  />
-                )}
-              </button>
-              {nicoConnected && (
-                <button
-                  type='button'
-                  onClick={() => {
-                    void disconnectNico();
-                  }}
-                >
-                  <FormattedMessage
-                    id='deck.video.nico_disconnect'
-                    defaultMessage='Disconnect'
-                  />
-                </button>
+            <button
+              type='button'
+              data-nico-like-state={nicoLikes[current.id]}
+              disabled={
+                nicoLikes[current.id] === 'pending' ||
+                nicoLikes[current.id] === 'liked'
+              }
+              onClick={() => {
+                void likeNico(current.id);
+              }}
+            >
+              {nicoLikes[current.id] === 'liked' ? (
+                <FormattedMessage
+                  id='deck.video.liked'
+                  defaultMessage='Liked'
+                />
+              ) : nicoLikes[current.id] === 'pending' ? (
+                <FormattedMessage
+                  id='deck.video.liking'
+                  defaultMessage='Liking…'
+                />
+              ) : nicoLikes[current.id] === 'auth' ? (
+                <FormattedMessage
+                  id='deck.video.like_auth'
+                  defaultMessage='Authentication required'
+                />
+              ) : nicoLikes[current.id] === 'error' ? (
+                <FormattedMessage
+                  id='deck.video.like_error'
+                  defaultMessage='Like failed'
+                />
+              ) : (
+                <FormattedMessage id='deck.video.like' defaultMessage='Like' />
               )}
-            </>
+            </button>
           ) : (
             <a
               href={watchUrl(current)}

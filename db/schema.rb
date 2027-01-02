@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2027_01_02_160000) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_02_165000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -520,7 +520,10 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_02_160000) do
     t.datetime "pairing_expires_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "sync_token_digest"
+    t.datetime "session_observed_at"
     t.index ["pairing_token_digest"], name: "index_deck_niconico_credentials_on_pairing_token_digest", unique: true
+    t.index ["sync_token_digest"], name: "index_deck_niconico_credentials_on_sync_token_digest", unique: true
     t.index ["user_id"], name: "index_deck_niconico_credentials_on_user_id", unique: true
   end
 
