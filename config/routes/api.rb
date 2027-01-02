@@ -369,6 +369,7 @@ namespace :api, format: false do
   end
 
   namespace :web do
+    get 'deck_video_metadata/:provider/:id', to: 'deck_video_metadata#show'
     resource :settings, only: [:update]
     get 'tag_timelines/:column_uuid/statuses/:id', to: 'private_tag_timelines#show_status', as: :private_tag_status
     get 'tag_timelines/:column_uuid/media/:id/:style', to: 'private_tag_media#show', as: :private_tag_media

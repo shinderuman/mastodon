@@ -101,3 +101,8 @@ export const useDeckRules = (
   });
   return useMemo(() => normalizeDeckRules(rules?.toJS()), [rules]);
 };
+
+export const DeckVideoContext = createContext<{
+  open: boolean;
+  toggle: () => void;
+} | null>(null);

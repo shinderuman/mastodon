@@ -16,6 +16,7 @@ import { useAppHistory } from 'mastodon/components/router';
 import { Footer } from 'mastodon/features/custom_homepage/components/footer';
 import { Header } from 'mastodon/features/custom_homepage/components/header';
 import { CollapsibleNavigationPanel } from 'mastodon/features/navigation_panel';
+import { useIdentity } from 'mastodon/identity_context';
 import {
   preventDeckControlFocusScroll,
   preserveDeckPositionOnClick,
@@ -44,6 +45,7 @@ import {
   DeckColumnContext,
   DeckReviewContext,
   DeckRouteContext,
+  DeckVideoContext,
   selectDeckColumns,
   selectDeckLayout,
 } from '../util/deck_context';
@@ -68,6 +70,7 @@ import Bundle from './bundle';
 import { BundleColumnError } from './bundle_column_error';
 import { ColumnLoading } from './column_loading';
 import { ComposePanel, RedirectToMobileComposeIfNeeded } from './compose_panel';
+import { DeckVideoPlayer } from './deck_video_player';
 import DrawerLoading from './drawer_loading';
 
 const componentMap = {
@@ -215,7 +218,10 @@ export const ColumnsArea = forwardRef<
     if (!tagReview && timelinePath !== '/bluesky/candidates') return null;
     const state = new URLSearchParams(search).get('state');
     return {
-      columnUuid: tagReview?.[1] ?? new URLSearchParams(search).get('column_uuid') ?? undefined,
+      columnUuid:
+        tagReview?.[1] ??
+        new URLSearchParams(search).get('column_uuid') ??
+        undefined,
       provider: tagReview ? 'follow' : 'bluesky',
       initialSection:
         new URLSearchParams(search).get('section') === 'settings'
@@ -223,7 +229,7 @@ export const ColumnsArea = forwardRef<
           : undefined,
       candidateDid: tagReview
         ? undefined
-        : new URLSearchParams(search).get('did') ?? undefined,
+        : (new URLSearchParams(search).get('did') ?? undefined),
       initialTab:
         state === 'followed' ||
         state === 'excluded' ||
@@ -273,16 +279,38 @@ export const ColumnsArea = forwardRef<
   const renderComposePanel = !useBreakpoint('full');
   const columns = useAppSelector(selectDeckColumns);
   const layout = useAppSelector(selectDeckLayout);
+  const { accountId } = useIdentity();
+  const [videoOpen, setVideoOpen] = useState(false);
+  const [videoMounted, setVideoMounted] = useState(false);
+  const toggleVideo = useCallback(() => {
+    setVideoMounted(true);
+    setVideoOpen((value) => !value);
+  }, []);
+  const closeVideo = useCallback(() => { setVideoOpen(false); }, []);
+  const videoContext = useMemo(
+    () => (accountId ? { open: videoOpen, toggle: toggleVideo } : null),
+    [accountId, videoOpen, toggleVideo],
+  );
   const slots = useMemo(() => {
     const currentSlots = buildDeckLayout(columns, layout);
-    if (!review) return currentSlots;
-    return currentSlots.flatMap<DeckSlot | { kind: 'review' }>((slot) =>
-      slot.kind === 'route' ||
-      (slot.kind === 'group' && isRouteGroup(slot.group))
-        ? [slot, { kind: 'review' }]
-        : [slot],
-    );
-  }, [columns, layout, review]);
+    const result: (DeckSlot | { kind: 'review' } | { kind: 'video' })[] = [];
+    let visible = 0;
+    for (const slot of currentSlots) {
+      result.push(slot);
+      if (
+        review &&
+        (slot.kind === 'route' ||
+          (slot.kind === 'group' && isRouteGroup(slot.group)))
+      )
+        result.push({ kind: 'review' });
+      if (slot.kind !== 'column' || !slot.hidden) {
+        visible++;
+        if (accountId && visible === 2) result.push({ kind: 'video' });
+      }
+    }
+    if (accountId && visible < 2) result.push({ kind: 'video' });
+    return result;
+  }, [accountId, columns, layout, review]);
   const [splitElements, setSplitElements] = useState(
     () => new Map<string, HTMLElement>(),
   );
@@ -377,6 +405,8 @@ export const ColumnsArea = forwardRef<
       columnIndices.set('route', nextIndex++);
     } else if (slot.kind === 'review') {
       columnIndices.set('review', nextIndex++);
+    } else if (slot.kind === 'video' && videoOpen) {
+      columnIndices.set('video', nextIndex++);
     }
   }
 
@@ -436,89 +466,111 @@ export const ColumnsArea = forwardRef<
   return (
     <DeckBlurContext.Provider value={blurContext}>
       <DeckReviewContext.Provider value={openReview}>
-        <main
-          className={classNames('columns-area', { unscrollable: isModalOpen })}
-          ref={ref}
-          tabIndex={isModalOpen ? undefined : 0}
-          onMouseDownCapture={preventDeckControlFocusScroll}
-          onClickCapture={preserveDeckPositionOnClick}
-        >
-          {slots.map((slot) => {
-            switch (slot.kind) {
-              case 'column':
-                return renderColumn(slot.uuid);
-              case 'group': {
-                const { top, bottom, topPercent } = slot.group;
-                const compose = columns.some(
-                  (column) =>
-                    column.id === 'COMPOSE' &&
-                    [top, bottom].includes(column.uuid),
-                );
-                return (
-                  <div
-                    key={`group:${deckGroupAnchor(slot.group)}`}
-                    className={classNames('deck-column-group', {
-                      'deck-column-group--compose': compose,
-                    })}
-                    style={{
-                      gridTemplateRows: `minmax(0, ${topPercent}fr) minmax(0, ${100 - topPercent}fr)`,
-                    }}
-                  >
-                    {renderColumn(top)}
-                    {renderColumn(bottom)}
-                  </div>
-                );
-              }
-              case 'split': {
-                const key = splitSlotKey(slot.uuid, slot.index);
-                return (
-                  <SplitSlot key={key} slotKey={key} register={registerSplit} />
-                );
-              }
-              case 'route':
-                return renderRoute();
-              case 'review':
-                return (
-                  review && (
-                    <ColumnIndexContext.Provider
-                      key={`review:${review.version}`}
-                      value={columnIndices.get('review') ?? 1}
+        <DeckVideoContext.Provider value={videoContext}>
+          <main
+            className={classNames('columns-area', {
+              unscrollable: isModalOpen,
+            })}
+            ref={ref}
+            tabIndex={isModalOpen ? undefined : 0}
+            onMouseDownCapture={preventDeckControlFocusScroll}
+            onClickCapture={preserveDeckPositionOnClick}
+          >
+            {slots.map((slot) => {
+              switch (slot.kind) {
+                case 'column':
+                  return renderColumn(slot.uuid);
+                case 'group': {
+                  const { top, bottom, topPercent } = slot.group;
+                  const compose = columns.some(
+                    (column) =>
+                      column.id === 'COMPOSE' &&
+                      [top, bottom].includes(column.uuid),
+                  );
+                  return (
+                    <div
+                      key={`group:${deckGroupAnchor(slot.group)}`}
+                      className={classNames('deck-column-group', {
+                        'deck-column-group--compose': compose,
+                      })}
+                      style={{
+                        gridTemplateRows: `minmax(0, ${topPercent}fr) minmax(0, ${100 - topPercent}fr)`,
+                      }}
                     >
-                      <Bundle
-                        fetchComponent={PrivateBlueskyCandidates}
-                        loading={renderLoading('REVIEW')}
-                        error={ErrorComponent}
-                      >
-                        {(
-                          Component: React.FC<{
-                            multiColumn: boolean;
-                            params: { columnUuid?: string };
-                            initialTab?: DeckReviewSelection['initialTab'];
-                            initialSection?: DeckReviewSelection['initialSection'];
-                            initialProvider?: DeckReviewSelection['provider'];
-                            initialCandidateDid?: string;
-                            initialFollowCandidate?: DeckReviewSelection['followCandidate'];
-                            onClose: () => void;
-                          }>,
-                        ) => (
-                          <Component
-                            multiColumn
-                            params={{ columnUuid: review.columnUuid }}
-                            initialTab={review.initialTab}
-                            initialSection={review.initialSection}
-                            initialProvider={review.provider}
-                            initialCandidateDid={review.candidateDid}
-                            initialFollowCandidate={review.followCandidate}
-                            onClose={closeReview}
-                          />
-                        )}
-                      </Bundle>
+                      {renderColumn(top)}
+                      {renderColumn(bottom)}
+                    </div>
+                  );
+                }
+                case 'split': {
+                  const key = splitSlotKey(slot.uuid, slot.index);
+                  return (
+                    <SplitSlot
+                      key={key}
+                      slotKey={key}
+                      register={registerSplit}
+                    />
+                  );
+                }
+                case 'route':
+                  return renderRoute();
+                case 'video':
+                  return videoMounted && accountId ? (
+                    <ColumnIndexContext.Provider
+                      key='video'
+                      value={columnIndices.get('video') ?? 1}
+                    >
+                      <DeckVideoPlayer
+                        key={accountId}
+                        accountId={accountId}
+                        open={videoOpen}
+                        close={closeVideo}
+                      />
                     </ColumnIndexContext.Provider>
-                  )
-                );
-            }
-          })}
-        </main>
+                  ) : null;
+                case 'review':
+                  return (
+                    review && (
+                      <ColumnIndexContext.Provider
+                        key={`review:${review.version}`}
+                        value={columnIndices.get('review') ?? 1}
+                      >
+                        <Bundle
+                          fetchComponent={PrivateBlueskyCandidates}
+                          loading={renderLoading('REVIEW')}
+                          error={ErrorComponent}
+                        >
+                          {(
+                            Component: React.FC<{
+                              multiColumn: boolean;
+                              params: { columnUuid?: string };
+                              initialTab?: DeckReviewSelection['initialTab'];
+                              initialSection?: DeckReviewSelection['initialSection'];
+                              initialProvider?: DeckReviewSelection['provider'];
+                              initialCandidateDid?: string;
+                              initialFollowCandidate?: DeckReviewSelection['followCandidate'];
+                              onClose: () => void;
+                            }>,
+                          ) => (
+                            <Component
+                              multiColumn
+                              params={{ columnUuid: review.columnUuid }}
+                              initialTab={review.initialTab}
+                              initialSection={review.initialSection}
+                              initialProvider={review.provider}
+                              initialCandidateDid={review.candidateDid}
+                              initialFollowCandidate={review.followCandidate}
+                              onClose={closeReview}
+                            />
+                          )}
+                        </Bundle>
+                      </ColumnIndexContext.Provider>
+                    )
+                  );
+              }
+            })}
+          </main>
+        </DeckVideoContext.Provider>
       </DeckReviewContext.Provider>
     </DeckBlurContext.Provider>
   );

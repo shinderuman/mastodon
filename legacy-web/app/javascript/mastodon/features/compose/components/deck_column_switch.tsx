@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { defineMessages, FormattedMessage, useIntl } from 'react-intl';
 
@@ -6,6 +13,7 @@ import { useLocation } from 'react-router-dom';
 
 import { fromJS } from 'immutable';
 
+import MovieIcon from '@/material-icons/400-24px/movie.svg?react';
 import SettingsIcon from '@/material-icons/400-24px/settings.svg?react';
 import SwapIcon from '@/material-icons/400-24px/sync_alt.svg?react';
 import { changeSetting } from 'mastodon/actions/settings';
@@ -13,6 +21,7 @@ import { Button } from 'mastodon/components/button';
 import { Icon } from 'mastodon/components/icon';
 import { useDeckColumnLabel } from 'mastodon/features/ui/util/deck_column_labels';
 import {
+  DeckVideoContext,
   selectDeckColumns,
   selectDeckLayout,
 } from 'mastodon/features/ui/util/deck_context';
@@ -50,6 +59,7 @@ interface Draft {
 
 export const DeckColumnSwitch: React.FC = () => {
   const intl = useIntl();
+  const video = useContext(DeckVideoContext);
   const dispatch = useAppDispatch();
   const columns = useAppSelector(selectDeckColumns);
   const layout = useAppSelector(selectDeckLayout);
@@ -178,6 +188,24 @@ export const DeckColumnSwitch: React.FC = () => {
 
   return (
     <div className='deck-column-switch' ref={ref}>
+      {video && (
+        <button
+          type='button'
+          className='deck-column-switch__button deck-column-switch__video'
+          aria-label={intl.formatMessage({
+            id: 'deck.video.title',
+            defaultMessage: 'Video player',
+          })}
+          title={intl.formatMessage({
+            id: 'deck.video.title',
+            defaultMessage: 'Video player',
+          })}
+          aria-pressed={video.open}
+          onClick={video.toggle}
+        >
+          <Icon id='movie' icon={MovieIcon} />
+        </button>
+      )}
       <button
         type='button'
         className='deck-column-switch__button'
