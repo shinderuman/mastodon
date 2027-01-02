@@ -237,10 +237,15 @@ export const PrivateBlueskySettings: React.FC<{
     [dispatch],
   );
   const handleReview = useCallback(() => {
-    if (openDeckReview) openDeckReview({ columnUuid, provider: 'bluesky' });
+    if (openDeckReview)
+      openDeckReview({
+        columnUuid,
+        provider: 'bluesky',
+        initialTab: 'pending',
+      });
     else
       history.push(
-        `/bluesky/candidates${columnUuid ? `?column_uuid=${encodeURIComponent(columnUuid)}` : ''}`,
+        `/bluesky/candidates?state=pending${columnUuid ? `&column_uuid=${encodeURIComponent(columnUuid)}` : ''}`,
       );
   }, [columnUuid, history, openDeckReview]);
 

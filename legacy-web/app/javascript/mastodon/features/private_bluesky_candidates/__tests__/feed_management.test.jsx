@@ -191,7 +191,7 @@ it('keeps a single management entry in the column and opens unsaved configuratio
   render(<Provider store={store}><DeckReviewContext.Provider value={open}><TagDiscoverySettings columnUuid='new-column' /></DeckReviewContext.Provider></Provider>);
   expect(screen.queryByRole('textbox', { name: 'Server domain' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Open feed management' }));
-  expect(open).toHaveBeenCalledWith({ columnUuid: 'new-column', provider: 'follow', initialSection: 'settings' });
+  expect(open).toHaveBeenCalledWith({ columnUuid: 'new-column', provider: 'follow', initialSection: 'settings', initialTab: 'pending' });
 });
 
 
@@ -206,4 +206,24 @@ it('reports pending counts for the column tabs and keeps the management buttons 
   await waitFor(() => expect(blueskyCount).toHaveBeenCalledWith(3));
   await waitFor(() => expect(followCount).toHaveBeenCalledWith(7));
   expect(screen.getAllByRole('button', {name:'Open feed management'})).toHaveLength(2);
+});
+
+it('opens pending review from both management buttons even when an earlier tab was saved', async () => {
+  const store = configureStore({ reducer: () => fromJS({ settings: { privateBlueskyEnabled: true }, status_lists: { privateBluesky: { sources: [] } } }), middleware: getDefaultMiddleware => getDefaultMiddleware({ immutableCheck: false, serializableCheck: false }) });
+  const open = vi.fn();
+  requests.get.mockImplementation(async path => ({ data: path === configPath ? { saved: true, review_pending_count: 7 } : { counts: { pending: 3 } } }));
+  const settings = render(<Provider store={store}><DeckReviewContext.Provider value={open}><PrivateBlueskySettings columnUuid='test-column' /><TagDiscoverySettings columnUuid='test-column' /></DeckReviewContext.Provider></Provider>);
+  await waitFor(() => expect(requests.get).toHaveBeenCalledWith(configPath, expect.anything()));
+  const buttons = screen.getAllByRole('button', { name: 'Open feed management' });
+  fireEvent.click(buttons[0]);
+  fireEvent.click(buttons[1]);
+  expect(open).toHaveBeenCalledWith({ columnUuid: 'test-column', provider: 'bluesky', initialTab: 'pending' });
+  expect(open).toHaveBeenCalledWith(expect.objectContaining({ columnUuid: 'test-column', provider: 'follow', initialTab: 'pending' }));
+  settings.unmount();
+
+  localStorage.setItem(`mastodon:feed-review:owner:${blueskyPath}/candidates:tab`, 'excluded');
+  requests.get.mockResolvedValue({ data: reviewPage([]) });
+  const reviewStore = configureStore({ reducer: () => ({}) });
+  render(<Provider store={reviewStore}><PrivateBlueskyCandidates initialProvider='bluesky' initialTab='pending' /></Provider>);
+  await waitFor(() => expect(requests.get).toHaveBeenCalledWith(`${blueskyPath}/candidates`, expect.objectContaining({ params: expect.objectContaining({ state: 'pending' }) })));
 });

@@ -10,6 +10,7 @@ import type { DeckColumnDefinition, DeckLayout } from './deck_layout';
 import { normalizeDeckLayout } from './deck_layout';
 import type { DeckRuleScope } from './deck_rules';
 import { normalizeDeckRules } from './deck_rules';
+import type { DeckVideoMode } from './deck_video_layout';
 
 export const selectDeckColumns = createSelector(
   [
@@ -103,6 +104,6 @@ export const useDeckRules = (
 };
 
 export const DeckVideoContext = createContext<{
-  open: boolean;
+  mode: DeckVideoMode;
   toggle: () => void;
 } | null>(null);

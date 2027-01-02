@@ -65,6 +65,12 @@ import type {
   DeckColumnSplit,
   DeckSlot,
 } from '../util/deck_layout';
+import type { DeckVideoMode } from '../util/deck_video_layout';
+import {
+  nextDeckVideoMode,
+  videoSlotPosition,
+  wideVideoLayout,
+} from '../util/deck_video_layout';
 
 import Bundle from './bundle';
 import { BundleColumnError } from './bundle_column_error';
@@ -280,37 +286,46 @@ export const ColumnsArea = forwardRef<
   const columns = useAppSelector(selectDeckColumns);
   const layout = useAppSelector(selectDeckLayout);
   const { accountId } = useIdentity();
-  const [videoOpen, setVideoOpen] = useState(false);
+  const [videoMode, setVideoMode] = useState<DeckVideoMode>('hidden');
+  const videoOpen = videoMode !== 'hidden';
   const [videoMounted, setVideoMounted] = useState(false);
   const toggleVideo = useCallback(() => {
     setVideoMounted(true);
-    setVideoOpen((value) => !value);
+    setVideoMode(nextDeckVideoMode);
   }, []);
-  const closeVideo = useCallback(() => { setVideoOpen(false); }, []);
+  const closeVideo = useCallback(() => {
+    setVideoMode('hidden');
+  }, []);
   const videoContext = useMemo(
-    () => (accountId ? { open: videoOpen, toggle: toggleVideo } : null),
-    [accountId, videoOpen, toggleVideo],
+    () => (accountId ? { mode: videoMode, toggle: toggleVideo } : null),
+    [accountId, videoMode, toggleVideo],
   );
   const slots = useMemo(() => {
-    const currentSlots = buildDeckLayout(columns, layout);
+    const wide = videoMode === 'wide';
+    const baseSlots = buildDeckLayout(columns, layout);
+    const currentSlots = wide
+      ? wideVideoLayout(
+          baseSlots,
+          columns,
+          /^\/(?:timelines\/)?home$/.test(timelinePath),
+        )
+      : baseSlots;
     const result: (DeckSlot | { kind: 'review' } | { kind: 'video' })[] = [];
-    let visible = 0;
-    for (const slot of currentSlots) {
+    const videoPosition = videoSlotPosition(currentSlots, columns, wide);
+    if (accountId && videoPosition === 0) result.push({ kind: 'video' });
+    for (const [index, slot] of currentSlots.entries()) {
       result.push(slot);
+      if (accountId && index + 1 === videoPosition)
+        result.push({ kind: 'video' });
       if (
         review &&
         (slot.kind === 'route' ||
           (slot.kind === 'group' && isRouteGroup(slot.group)))
       )
         result.push({ kind: 'review' });
-      if (slot.kind !== 'column' || !slot.hidden) {
-        visible++;
-        if (accountId && visible === 2) result.push({ kind: 'video' });
-      }
     }
-    if (accountId && visible < 2) result.push({ kind: 'video' });
     return result;
-  }, [accountId, columns, layout, review]);
+  }, [accountId, columns, layout, review, timelinePath, videoMode]);
   const [splitElements, setSplitElements] = useState(
     () => new Map<string, HTMLElement>(),
   );
@@ -482,16 +497,16 @@ export const ColumnsArea = forwardRef<
                   return renderColumn(slot.uuid);
                 case 'group': {
                   const { top, bottom, topPercent } = slot.group;
-                  const compose = columns.some(
+                  const compose = columns.find(
                     (column) =>
                       column.id === 'COMPOSE' &&
                       [top, bottom].includes(column.uuid),
                   );
                   return (
                     <div
-                      key={`group:${deckGroupAnchor(slot.group)}`}
+                      key={`group:${compose?.uuid ?? deckGroupAnchor(slot.group)}`}
                       className={classNames('deck-column-group', {
-                        'deck-column-group--compose': compose,
+                        'deck-column-group--compose': !!compose,
                       })}
                       style={{
                         gridTemplateRows: `minmax(0, ${topPercent}fr) minmax(0, ${100 - topPercent}fr)`,
@@ -524,6 +539,7 @@ export const ColumnsArea = forwardRef<
                         key={accountId}
                         accountId={accountId}
                         open={videoOpen}
+                        wide={videoMode === 'wide'}
                         close={closeVideo}
                       />
                     </ColumnIndexContext.Provider>

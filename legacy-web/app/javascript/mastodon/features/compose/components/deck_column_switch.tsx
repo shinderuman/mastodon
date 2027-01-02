@@ -196,11 +196,23 @@ export const DeckColumnSwitch: React.FC = () => {
             id: 'deck.video.title',
             defaultMessage: 'Video player',
           })}
-          title={intl.formatMessage({
-            id: 'deck.video.title',
-            defaultMessage: 'Video player',
-          })}
-          aria-pressed={video.open}
+          title={
+            video.mode === 'hidden'
+              ? intl.formatMessage({
+                  id: 'deck.video.show_standard',
+                  defaultMessage: 'Show 3-column video player',
+                })
+              : video.mode === 'standard'
+                ? intl.formatMessage({
+                    id: 'deck.video.show_wide',
+                    defaultMessage: 'Show 4-column video player',
+                  })
+                : intl.formatMessage({
+                    id: 'deck.video.hide',
+                    defaultMessage: 'Hide video player',
+                  })
+          }
+          aria-pressed={video.mode !== 'hidden'}
           onClick={video.toggle}
         >
           <Icon id='movie' icon={MovieIcon} />

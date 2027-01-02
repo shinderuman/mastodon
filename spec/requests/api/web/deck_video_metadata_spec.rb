@@ -44,6 +44,47 @@ RSpec.describe 'Deck video metadata' do
       expect(response.parsed_body).to eq('title' => 'Series', 'total' => 120, 'items' => [{ 'id' => 'sm1', 'title' => 'First' }, { 'id' => 'sm2', 'title' => 'Second' }])
     end
 
+    it 'loads later series pages from the canonical URL, including short videos' do
+      first = { nvapi: [{ path: '/v2/series/789', query: { page: 1, pageSize: 2 }, body: { meta: { status: 200 }, data: { detail: { title: 'Series' }, totalCount: 3, items: [{ video: { id: 'sm1', title: 'First' } }, { video: { id: 'ss2', title: 'Short' } }] } } }] }
+      second = first.deep_dup
+      second[:nvapi][0][:query][:page] = 2
+      second[:nvapi][0][:body][:data][:items] = [{ video: { id: 'sm3', title: 'Last' } }]
+
+      stub_request(:get, 'https://www.nicovideo.jp/series/789?page=1')
+        .to_return(status: 302, headers: { 'Location' => 'https://www.nicovideo.jp/user/42/series/789' })
+      stub_request(:get, 'https://www.nicovideo.jp/user/42/series/789')
+        .to_return(status: 200, body: "<div data-initial-data='#{ERB::Util.html_escape(first.to_json)}'></div>")
+      stub_request(:get, 'https://www.nicovideo.jp/user/42/series/789?page=2')
+        .to_return(status: 200, body: "<div data-initial-data='#{ERB::Util.html_escape(second.to_json)}'></div>")
+
+      get '/api/web/deck_video_metadata/series/789'
+
+      expect(response).to have_http_status(200)
+      expect(response.parsed_body['total']).to eq(3)
+      expect(response.parsed_body['items'].pluck('id')).to eq(%w(sm1 ss2 sm3))
+    end
+
+    it 'bypasses the series metadata cache when reloading a series' do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      series = { nvapi: [{ path: '/v2/series/456', body: { meta: { status: 200 }, data: { detail: { title: 'Series' }, totalCount: 1, items: [{ video: { id: 'sm1', title: 'First' } }] } } }] }
+      updated = series.deep_dup
+      updated[:nvapi][0][:body][:data][:items] << { video: { id: 'ss2', title: 'Short' } }
+      updated[:nvapi][0][:body][:data][:totalCount] = 2
+
+      request = stub_request(:get, 'https://www.nicovideo.jp/series/456?page=1')
+        .to_return(status: 200, body: "<div data-initial-data='#{ERB::Util.html_escape(series.to_json)}'></div>")
+        .then.to_return(status: 200, body: "<div data-initial-data='#{ERB::Util.html_escape(updated.to_json)}'></div>")
+
+      get '/api/web/deck_video_metadata/series/456'
+      expect(response.parsed_body['total']).to eq(1)
+      get '/api/web/deck_video_metadata/series/456'
+      expect(response.parsed_body['total']).to eq(1)
+      get '/api/web/deck_video_metadata/series/456', params: { refresh: true }
+      expect(response.parsed_body['total']).to eq(2)
+      expect(response.parsed_body['items'].pluck('id')).to eq(%w(sm1 ss2))
+      expect(request).to have_been_requested.twice
+    end
+
     it 'rejects invalid IDs and handles external errors' do
       get '/api/web/deck_video_metadata/youtube/invalid'
       expect(response).to have_http_status(400)

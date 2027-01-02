@@ -442,10 +442,15 @@ export const TagDiscoverySettings: React.FC<{
   const open = useCallback(() => {
     const initialSection = config?.saved ? undefined : 'settings';
     if (openDeckReview) {
-      openDeckReview({ columnUuid, provider: 'follow', initialSection });
+      openDeckReview({
+        columnUuid,
+        provider: 'follow',
+        initialSection,
+        initialTab: 'pending',
+      });
     } else {
       history.push(
-        `/tag_discovery/${encodeURIComponent(columnUuid)}/candidates${initialSection ? '?section=settings' : ''}`,
+        `/tag_discovery/${encodeURIComponent(columnUuid)}/candidates?state=pending${initialSection ? '&section=settings' : ''}`,
       );
     }
   }, [columnUuid, config?.saved, history, openDeckReview]);

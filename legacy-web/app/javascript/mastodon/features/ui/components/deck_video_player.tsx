@@ -10,34 +10,33 @@ import type {
   Video,
   VideoItem,
   VideoLibrary,
-  VideoSeries,
+  SeriesMetadata,
+  SeriesOrder,
 } from '../util/deck_video_library';
 import {
   activeQueue,
   loadLibrary,
   makeVideoItem,
+  mergeSeries,
   navigateQueue,
   parseVideo,
   removeSeries,
+  reorderSeries,
   replaceQueue,
   saveLibrary,
+  startSeries,
   videoKey,
   watchUrl,
 } from '../util/deck_video_library';
 
 import { DeckVideoEmbed } from './deck_video_embed';
 
-interface SeriesMetadata {
-  title: string;
-  total: number;
-  items: { id: string; title: string }[];
-}
-
 export const DeckVideoPlayer: React.FC<{
   accountId: string;
   open: boolean;
+  wide?: boolean;
   close: () => void;
-}> = ({ accountId, open, close }) => {
+}> = ({ accountId, open, wide, close }) => {
   const intl = useIntl();
   const [library, setLibrary] = useState(() => loadLibrary(accountId));
   const latest = useRef(library);
@@ -45,10 +44,14 @@ export const DeckVideoPlayer: React.FC<{
   const [autoplay, setAutoplay] = useState(false);
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [seriesRequest, setSeriesRequest] = useState<'add' | 'refresh' | null>(
+    null,
+  );
+  const loading = seriesRequest !== null;
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const dragging = useRef<string | null>(null);
+  const draggingSeries = useRef<string | null>(null);
   const attemptedTitles = useRef(new Set<string>());
   const titleLoading = useRef(false);
   const queue = activeQueue(library);
@@ -170,6 +173,64 @@ export const DeckVideoPlayer: React.FC<{
       });
   }, [library, open, rememberTitle, update]);
 
+  const playSeries = (order: SeriesOrder) => {
+    const state = latest.current;
+    const selected = state.series.find(
+      (entry) => entry.id === state.activeSeriesId,
+    );
+    if (!selected?.items.length) return;
+    update({
+      ...state,
+      series: state.series.map((entry) =>
+        entry.id === selected.id ? startSeries(entry, order) : entry,
+      ),
+    });
+    reload(true);
+  };
+
+  const retrieveSeries = async (id: string, refresh: boolean) => {
+    if (loading) return;
+    setSeriesRequest(refresh ? 'refresh' : 'add');
+    setError('');
+    try {
+      const { data } = await api().get<SeriesMetadata>(
+        `/api/web/deck_video_metadata/series/${id}`,
+        { timeout: 60000, params: refresh ? { refresh: true } : undefined },
+      );
+      const state = latest.current;
+      const previous = state.series.find((entry) => entry.id === id);
+      // The user can delete or switch away from the series during a refresh.
+      if (refresh && !previous) return;
+      const next = mergeSeries(id, data, previous);
+      const series = previous
+        ? state.series.map((entry) => (entry.id === id ? next : entry))
+        : [...state.series, next];
+      if (refresh) {
+        update({ ...state, series });
+        if (
+          state.mode === 'series' &&
+          state.activeSeriesId === id &&
+          previous?.currentKey !== next.currentKey
+        )
+          reload(false);
+      } else {
+        update({ ...state, mode: 'series', activeSeriesId: id, series });
+        reload(false);
+        setInput('');
+        setMenuOpen(false);
+      }
+    } catch {
+      setError(
+        intl.formatMessage({
+          id: 'deck.video.series_error',
+          defaultMessage: 'Could not retrieve the series.',
+        }),
+      );
+    } finally {
+      setSeriesRequest(null);
+    }
+  };
+
   const add = async (event: React.FormEvent) => {
     event.preventDefault();
     if (loading) return;
@@ -194,57 +255,7 @@ export const DeckVideoPlayer: React.FC<{
       return;
     }
     if (first.provider === 'series') {
-      setLoading(true);
-      try {
-        const { data } = await api().get<SeriesMetadata>(
-          `/api/web/deck_video_metadata/series/${first.id}`,
-          { timeout: 25000 },
-        );
-        const state = latest.current;
-        const previous = state.series.find((entry) => entry.id === first.id);
-        const items = data.items.map((video) => ({
-          ...makeVideoItem({ provider: 'nico', id: video.id }, video.title),
-          state:
-            previous?.items.find((item) => item.id === video.id)?.state ??
-            'pending',
-        }));
-        if (!items.length) throw new Error('Empty series');
-        const next: VideoSeries = {
-          id: first.id,
-          title: data.title,
-          total: data.total,
-          items,
-          currentKey:
-            previous?.currentKey &&
-            items.some((item) => videoKey(item) === previous.currentKey)
-              ? previous.currentKey
-              : items[0]
-                ? videoKey(items[0])
-                : null,
-        };
-        update({
-          ...state,
-          mode: 'series',
-          activeSeriesId: first.id,
-          series: previous
-            ? state.series.map((entry) =>
-                entry.id === first.id ? next : entry,
-              )
-            : [...state.series, next],
-        });
-        reload(false);
-        setInput('');
-        setMenuOpen(false);
-      } catch {
-        setError(
-          intl.formatMessage({
-            id: 'deck.video.series_error',
-            defaultMessage: 'Could not retrieve the series.',
-          }),
-        );
-      } finally {
-        setLoading(false);
-      }
+      await retrieveSeries(first.id, false);
       return;
     }
     const state = latest.current;
@@ -343,7 +354,10 @@ export const DeckVideoPlayer: React.FC<{
     </>
   );
   return (
-    <div className='column deck-video-player' hidden={!open}>
+    <div
+      className={`column deck-video-player${wide ? ' deck-video-player--wide' : ''}`}
+      hidden={!open}
+    >
       <ColumnHeader
         title={
           <FormattedMessage
@@ -436,7 +450,7 @@ export const DeckVideoPlayer: React.FC<{
             }}
           />
           <button type='submit' disabled={loading || !input.trim()}>
-            {loading ? (
+            {seriesRequest === 'add' ? (
               <FormattedMessage
                 id='deck.video.loading'
                 defaultMessage='Loading…'
@@ -487,10 +501,89 @@ export const DeckVideoPlayer: React.FC<{
                 </span>
               )}
             </button>
+            <button
+              type='button'
+              disabled={!series || loading}
+              onClick={() => {
+                if (series) void retrieveSeries(series.id, true);
+              }}
+            >
+              {seriesRequest === 'refresh' ? (
+                <FormattedMessage
+                  id='deck.video.loading'
+                  defaultMessage='Loading…'
+                />
+              ) : (
+                <FormattedMessage
+                  id='deck.video.series_refresh'
+                  defaultMessage='Reload series'
+                />
+              )}
+            </button>
+            <button
+              type='button'
+              disabled={!series?.items.length}
+              aria-pressed={series?.order === 'asc'}
+              onClick={() => {
+                playSeries('asc');
+              }}
+            >
+              <FormattedMessage
+                id='deck.video.series_ascending'
+                defaultMessage='Play from start (ascending)'
+              />
+            </button>
+            <button
+              type='button'
+              disabled={!series?.items.length}
+              aria-pressed={series?.order === 'desc'}
+              onClick={() => {
+                playSeries('desc');
+              }}
+            >
+              <FormattedMessage
+                id='deck.video.series_descending'
+                defaultMessage='Play from end (descending)'
+              />
+            </button>
             {menuOpen && (
               <div className='deck-video-player__series-menu'>
                 {library.series.map((entry) => (
-                  <div key={entry.id} className='deck-video-player__series-row'>
+                  <div
+                    key={entry.id}
+                    className='deck-video-player__series-row'
+                    draggable
+                    onDragStart={(event) => {
+                      draggingSeries.current = entry.id;
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('text/plain', entry.id);
+                    }}
+                    onDragEnd={() => {
+                      draggingSeries.current = null;
+                    }}
+                    onDragOver={(event) => {
+                      if (draggingSeries.current) event.preventDefault();
+                    }}
+                    onDrop={(event) => {
+                      const id = draggingSeries.current;
+                      if (!id) return;
+                      event.preventDefault();
+                      draggingSeries.current = null;
+                      const bounds =
+                        event.currentTarget.getBoundingClientRect();
+                      update(
+                        reorderSeries(
+                          latest.current,
+                          id,
+                          entry.id,
+                          event.clientY > bounds.top + bounds.height / 2,
+                        ),
+                      );
+                    }}
+                  >
+                    <span className='deck-video-player__drag' aria-hidden>
+                      ⠿
+                    </span>
                     <button
                       type='button'
                       aria-pressed={entry.id === library.activeSeriesId}

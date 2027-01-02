@@ -12097,6 +12097,10 @@ noscript {
   width: calc(3 * clamp(380px, (100% - 350px) / 4, 400px));
   min-height: 0;
 
+  &.deck-video-player--wide {
+    width: calc(4 * clamp(380px, (100% - 350px) / 4, 400px));
+  }
+
   &[hidden] {
     display: none;
   }
@@ -12198,10 +12202,13 @@ noscript {
 
   &__series {
     position: relative;
+    display: flex;
+    gap: 6px;
     padding: 5px 8px;
 
-    > button {
-      width: 100%;
+    > button:first-child {
+      flex: 1;
+      min-width: 0;
       display: flex;
       justify-content: space-between;
       gap: 8px;
@@ -12222,10 +12229,11 @@ noscript {
 
   &__series-row {
     display: flex;
+    align-items: center;
     gap: 4px;
     padding: 4px;
 
-    > button:first-child {
+    > button:first-of-type {
       display: flex;
       flex: 1;
       min-width: 0;
