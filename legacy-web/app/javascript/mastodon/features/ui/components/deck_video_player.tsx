@@ -49,6 +49,7 @@ export const DeckVideoPlayer: React.FC<{
   );
   const loading = seriesRequest !== null;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(true);
   const menu = useRef<HTMLDivElement>(null);
   const dragging = useRef<string | null>(null);
   const draggingSeries = useRef<string | null>(null);
@@ -303,6 +304,19 @@ export const DeckVideoPlayer: React.FC<{
   const actions = (
     <>
       <div className='deck-video-player__spacer' />
+      {wide && (
+        <button
+          type='button'
+          aria-expanded={queueOpen}
+          aria-controls='deck-video-player-queue'
+          onClick={() => {
+            setQueueOpen((value) => !value);
+            setMenuOpen(false);
+          }}
+        >
+          <FormattedMessage id='deck.video.queue' defaultMessage='Queue' />
+        </button>
+      )}
       {current && (
         <>
           <a href={watchUrl(current)} target='_blank' rel='noopener noreferrer'>
@@ -311,7 +325,14 @@ export const DeckVideoPlayer: React.FC<{
               defaultMessage='Original'
             />
           </a>
-          <a href={watchUrl(current)} target='_blank' rel='noopener noreferrer'>
+          <a
+            href={watchUrl(current)}
+            target='_blank'
+            rel='noopener noreferrer'
+            data-deck-nico-like={
+              current.provider === 'nico' ? current.id : undefined
+            }
+          >
             <FormattedMessage id='deck.video.like' defaultMessage='Like' />
           </a>
           {current.provider === 'nico' && (
@@ -395,311 +416,323 @@ export const DeckVideoPlayer: React.FC<{
             <div className='deck-video-player__toolbar'>{actions}</div>
           </>
         )}
-        <form
-          className='deck-video-player__form'
-          onSubmit={(event) => {
-            void add(event);
-          }}
+        <div
+          id='deck-video-player-queue'
+          className='deck-video-player__queue'
+          hidden={wide && !queueOpen}
         >
-          <button
-            type='button'
-            aria-pressed={library.mode === 'playlist'}
-            onClick={() => {
-              selectMode('playlist');
+          <form
+            className='deck-video-player__form'
+            onSubmit={(event) => {
+              void add(event);
             }}
           >
-            <FormattedMessage
-              id='deck.video.playlist'
-              defaultMessage='Playlist'
-            />
-          </button>
-          <button
-            type='button'
-            aria-pressed={library.mode === 'series'}
-            onClick={() => {
-              selectMode('series');
-            }}
-          >
-            <FormattedMessage id='deck.video.series' defaultMessage='Series' />
-          </button>
-          <textarea
-            rows={1}
-            spellCheck={false}
-            autoComplete='off'
-            onKeyDown={(event) => {
-              if (
-                event.key === 'Enter' &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing
-              ) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }
-            }}
-            aria-label={intl.formatMessage({
-              id: 'deck.video.url',
-              defaultMessage: 'Video or series URL',
-            })}
-            placeholder={intl.formatMessage({
-              id: 'deck.video.url',
-              defaultMessage: 'Video or series URL',
-            })}
-            value={input}
-            onChange={(event) => {
-              setInput(event.target.value);
-            }}
-          />
-          <button type='submit' disabled={loading || !input.trim()}>
-            {seriesRequest === 'add' ? (
-              <FormattedMessage
-                id='deck.video.loading'
-                defaultMessage='Loading…'
-              />
-            ) : (
-              <FormattedMessage id='deck.video.add' defaultMessage='Add' />
-            )}
-          </button>
-        </form>
-        {error && (
-          <div role='alert' className='deck-video-player__error'>
-            {error}
-          </div>
-        )}
-        {library.mode === 'series' && (
-          <div className='deck-video-player__series' ref={menu}>
             <button
               type='button'
-              aria-expanded={menuOpen}
-              disabled={!library.series.length}
+              aria-pressed={library.mode === 'playlist'}
               onClick={() => {
-                setMenuOpen((value) => !value);
+                selectMode('playlist');
               }}
             >
-              <span>
-                {series?.title ?? (
-                  <FormattedMessage
-                    id='deck.video.no_series'
-                    defaultMessage='No series registered'
-                  />
-                )}
-              </span>
-              {series && (
-                <span>
-                  {series.items.length < series.total ? (
-                    <FormattedMessage
-                      id='deck.video.partial'
-                      defaultMessage='{loaded} / {total} retrieved'
-                      values={{
-                        loaded: series.items.length,
-                        total: series.total,
-                      }}
-                    />
-                  ) : (
-                    `${series.items.length}`
-                  )}{' '}
-                  ▾
-                </span>
-              )}
+              <FormattedMessage
+                id='deck.video.playlist'
+                defaultMessage='Playlist'
+              />
             </button>
             <button
               type='button'
-              disabled={!series || loading}
+              aria-pressed={library.mode === 'series'}
               onClick={() => {
-                if (series) void retrieveSeries(series.id, true);
+                selectMode('series');
               }}
             >
-              {seriesRequest === 'refresh' ? (
+              <FormattedMessage
+                id='deck.video.series'
+                defaultMessage='Series'
+              />
+            </button>
+            <textarea
+              rows={1}
+              spellCheck={false}
+              autoComplete='off'
+              onKeyDown={(event) => {
+                if (
+                  event.key === 'Enter' &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+              aria-label={intl.formatMessage({
+                id: 'deck.video.url',
+                defaultMessage: 'Video or series URL',
+              })}
+              placeholder={intl.formatMessage({
+                id: 'deck.video.url',
+                defaultMessage: 'Video or series URL',
+              })}
+              value={input}
+              onChange={(event) => {
+                setInput(event.target.value);
+              }}
+            />
+            <button type='submit' disabled={loading || !input.trim()}>
+              {seriesRequest === 'add' ? (
                 <FormattedMessage
                   id='deck.video.loading'
                   defaultMessage='Loading…'
                 />
               ) : (
-                <FormattedMessage
-                  id='deck.video.series_refresh'
-                  defaultMessage='Reload series'
-                />
+                <FormattedMessage id='deck.video.add' defaultMessage='Add' />
               )}
             </button>
-            <button
-              type='button'
-              disabled={!series?.items.length}
-              aria-pressed={series?.order === 'asc'}
-              onClick={() => {
-                playSeries('asc');
-              }}
-            >
-              <FormattedMessage
-                id='deck.video.series_ascending'
-                defaultMessage='Play from start (ascending)'
-              />
-            </button>
-            <button
-              type='button'
-              disabled={!series?.items.length}
-              aria-pressed={series?.order === 'desc'}
-              onClick={() => {
-                playSeries('desc');
-              }}
-            >
-              <FormattedMessage
-                id='deck.video.series_descending'
-                defaultMessage='Play from end (descending)'
-              />
-            </button>
-            {menuOpen && (
-              <div className='deck-video-player__series-menu'>
-                {library.series.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className='deck-video-player__series-row'
-                    draggable
-                    onDragStart={(event) => {
-                      draggingSeries.current = entry.id;
-                      event.dataTransfer.effectAllowed = 'move';
-                      event.dataTransfer.setData('text/plain', entry.id);
-                    }}
-                    onDragEnd={() => {
-                      draggingSeries.current = null;
-                    }}
-                    onDragOver={(event) => {
-                      if (draggingSeries.current) event.preventDefault();
-                    }}
-                    onDrop={(event) => {
-                      const id = draggingSeries.current;
-                      if (!id) return;
+          </form>
+          {error && (
+            <div role='alert' className='deck-video-player__error'>
+              {error}
+            </div>
+          )}
+          {library.mode === 'series' && (
+            <div className='deck-video-player__series' ref={menu}>
+              <button
+                type='button'
+                aria-expanded={menuOpen}
+                disabled={!library.series.length}
+                onClick={() => {
+                  setMenuOpen((value) => !value);
+                }}
+              >
+                <span>
+                  {series?.title ?? (
+                    <FormattedMessage
+                      id='deck.video.no_series'
+                      defaultMessage='No series registered'
+                    />
+                  )}
+                </span>
+                {series && (
+                  <span>
+                    {series.items.length < series.total ? (
+                      <FormattedMessage
+                        id='deck.video.partial'
+                        defaultMessage='{loaded} / {total} retrieved'
+                        values={{
+                          loaded: series.items.length,
+                          total: series.total,
+                        }}
+                      />
+                    ) : (
+                      `${series.items.length}`
+                    )}{' '}
+                    ▾
+                  </span>
+                )}
+              </button>
+              <button
+                type='button'
+                disabled={!series || loading}
+                onClick={() => {
+                  if (series) void retrieveSeries(series.id, true);
+                }}
+              >
+                {seriesRequest === 'refresh' ? (
+                  <FormattedMessage
+                    id='deck.video.loading'
+                    defaultMessage='Loading…'
+                  />
+                ) : (
+                  <FormattedMessage
+                    id='deck.video.series_refresh'
+                    defaultMessage='Reload series'
+                  />
+                )}
+              </button>
+              <button
+                type='button'
+                disabled={!series?.items.length}
+                aria-pressed={series?.order === 'asc'}
+                onClick={() => {
+                  playSeries('asc');
+                }}
+              >
+                <FormattedMessage
+                  id='deck.video.series_ascending'
+                  defaultMessage='Play from start (ascending)'
+                />
+              </button>
+              <button
+                type='button'
+                disabled={!series?.items.length}
+                aria-pressed={series?.order === 'desc'}
+                onClick={() => {
+                  playSeries('desc');
+                }}
+              >
+                <FormattedMessage
+                  id='deck.video.series_descending'
+                  defaultMessage='Play from end (descending)'
+                />
+              </button>
+              {menuOpen && (
+                <div className='deck-video-player__series-menu'>
+                  {library.series.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className='deck-video-player__series-row'
+                      draggable
+                      onDragStart={(event) => {
+                        draggingSeries.current = entry.id;
+                        event.dataTransfer.effectAllowed = 'move';
+                        event.dataTransfer.setData('text/plain', entry.id);
+                      }}
+                      onDragEnd={() => {
+                        draggingSeries.current = null;
+                      }}
+                      onDragOver={(event) => {
+                        if (draggingSeries.current) event.preventDefault();
+                      }}
+                      onDrop={(event) => {
+                        const id = draggingSeries.current;
+                        if (!id) return;
+                        event.preventDefault();
+                        draggingSeries.current = null;
+                        const bounds =
+                          event.currentTarget.getBoundingClientRect();
+                        update(
+                          reorderSeries(
+                            latest.current,
+                            id,
+                            entry.id,
+                            event.clientY > bounds.top + bounds.height / 2,
+                          ),
+                        );
+                      }}
+                    >
+                      <span className='deck-video-player__drag' aria-hidden>
+                        ⠿
+                      </span>
+                      <button
+                        type='button'
+                        aria-pressed={entry.id === library.activeSeriesId}
+                        onClick={() => {
+                          selectSeries(entry.id);
+                        }}
+                      >
+                        <span>{entry.title}</span>
+                        <span>
+                          {entry.items.findIndex(
+                            (item) => videoKey(item) === entry.currentKey,
+                          ) + 1}{' '}
+                          / {entry.total}
+                        </span>
+                      </button>
+                      <button
+                        type='button'
+                        onClick={() => {
+                          deleteSeries(entry.id);
+                        }}
+                      >
+                        <FormattedMessage
+                          id='deck.video.delete'
+                          defaultMessage='Delete'
+                        />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <ol className='deck-video-player__list'>
+            {queue.items.map((item, index) => {
+              const key = videoKey(item);
+              const selected = key === queue.currentKey;
+              return (
+                <li
+                  key={key}
+                  className={selected ? 'selected' : undefined}
+                  draggable={library.mode === 'playlist'}
+                  onDragStart={(event) => {
+                    dragging.current = key;
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', key);
+                  }}
+                  onDragEnd={() => {
+                    dragging.current = null;
+                  }}
+                  onDragOver={(event) => {
+                    if (dragging.current && library.mode === 'playlist')
                       event.preventDefault();
-                      draggingSeries.current = null;
-                      const bounds =
-                        event.currentTarget.getBoundingClientRect();
-                      update(
-                        reorderSeries(
-                          latest.current,
-                          id,
-                          entry.id,
-                          event.clientY > bounds.top + bounds.height / 2,
-                        ),
-                      );
-                    }}
-                  >
+                  }}
+                  onDrop={(event) => {
+                    if (!dragging.current || library.mode !== 'playlist')
+                      return;
+                    event.preventDefault();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    drop(key, event.clientY > rect.top + rect.height / 2);
+                  }}
+                >
+                  {library.mode === 'playlist' && (
                     <span className='deck-video-player__drag' aria-hidden>
                       ⠿
                     </span>
-                    <button
-                      type='button'
-                      aria-pressed={entry.id === library.activeSeriesId}
-                      onClick={() => {
-                        selectSeries(entry.id);
-                      }}
-                    >
-                      <span>{entry.title}</span>
-                      <span>
-                        {entry.items.findIndex(
-                          (item) => videoKey(item) === entry.currentKey,
-                        ) + 1}{' '}
-                        / {entry.total}
-                      </span>
-                    </button>
-                    <button
-                      type='button'
-                      onClick={() => {
-                        deleteSeries(entry.id);
-                      }}
-                    >
-                      <FormattedMessage
-                        id='deck.video.delete'
-                        defaultMessage='Delete'
-                      />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        <ol className='deck-video-player__list'>
-          {queue.items.map((item, index) => {
-            const key = videoKey(item);
-            const selected = key === queue.currentKey;
-            return (
-              <li
-                key={key}
-                className={selected ? 'selected' : undefined}
-                draggable={library.mode === 'playlist'}
-                onDragStart={(event) => {
-                  dragging.current = key;
-                  event.dataTransfer.effectAllowed = 'move';
-                  event.dataTransfer.setData('text/plain', key);
-                }}
-                onDragEnd={() => {
-                  dragging.current = null;
-                }}
-                onDragOver={(event) => {
-                  if (dragging.current && library.mode === 'playlist')
-                    event.preventDefault();
-                }}
-                onDrop={(event) => {
-                  if (!dragging.current || library.mode !== 'playlist') return;
-                  event.preventDefault();
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  drop(key, event.clientY > rect.top + rect.height / 2);
-                }}
-              >
-                {library.mode === 'playlist' && (
-                  <span className='deck-video-player__drag' aria-hidden>
-                    ⠿
+                  )}
+                  <span className='deck-video-player__ordinal'>
+                    {index + 1}
                   </span>
-                )}
-                <span className='deck-video-player__ordinal'>{index + 1}</span>
-                <span className='deck-video-player__provider'>
-                  {item.provider === 'nico' ? 'Nico' : 'YT'}
-                </span>
-                <button
-                  type='button'
-                  className='deck-video-player__item-title'
-                  title={item.title || item.id}
-                  aria-current={selected ? 'true' : undefined}
-                  onClick={() => {
-                    select(key);
-                  }}
-                >
-                  {item.title || item.id}
-                </button>
-                {item.state === 'played' && (
-                  <span className='deck-video-player__item-state'>
-                    <FormattedMessage
-                      id='deck.video.played'
-                      defaultMessage='Played'
-                    />
+                  <span className='deck-video-player__provider'>
+                    {item.provider === 'nico' ? 'Nico' : 'YT'}
                   </span>
-                )}
-                {item.state === 'skipped' && (
-                  <span className='deck-video-player__item-state'>
-                    <FormattedMessage
-                      id='deck.video.skipped'
-                      defaultMessage='Skipped'
-                    />
-                  </span>
-                )}
-                <span className='deck-video-player__id'>{item.id}</span>
-                {library.mode === 'playlist' && (
                   <button
                     type='button'
-                    disabled={selected}
+                    className='deck-video-player__item-title'
+                    title={item.title || item.id}
+                    aria-current={selected ? 'true' : undefined}
                     onClick={() => {
-                      removeVideo(key);
+                      select(key);
                     }}
-                    aria-label={intl.formatMessage({
-                      id: 'deck.video.delete',
-                      defaultMessage: 'Delete',
-                    })}
                   >
-                    ×
+                    {item.title || item.id}
                   </button>
-                )}
-              </li>
-            );
-          })}
-        </ol>
+                  {item.state === 'played' && (
+                    <span className='deck-video-player__item-state'>
+                      <FormattedMessage
+                        id='deck.video.played'
+                        defaultMessage='Played'
+                      />
+                    </span>
+                  )}
+                  {item.state === 'skipped' && (
+                    <span className='deck-video-player__item-state'>
+                      <FormattedMessage
+                        id='deck.video.skipped'
+                        defaultMessage='Skipped'
+                      />
+                    </span>
+                  )}
+                  <span className='deck-video-player__id'>{item.id}</span>
+                  {library.mode === 'playlist' && (
+                    <button
+                      type='button'
+                      disabled={selected}
+                      onClick={() => {
+                        removeVideo(key);
+                      }}
+                      aria-label={intl.formatMessage({
+                        id: 'deck.video.delete',
+                        defaultMessage: 'Delete',
+                      })}
+                    >
+                      ×
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       </div>
     </div>
   );

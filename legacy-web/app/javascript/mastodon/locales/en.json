@@ -608,6 +608,7 @@
   "deck.video.played": "Played",
   "deck.video.playlist": "Playlist",
   "deck.video.previous": "Previous",
+  "deck.video.queue": "Queue",
   "deck.video.seconds": "s",
   "deck.video.series": "Series",
   "deck.video.series_ascending": "Play from start (ascending)",

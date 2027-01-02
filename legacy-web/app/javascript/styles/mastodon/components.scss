@@ -12118,6 +12118,18 @@ noscript {
     background: var(--color-bg-primary);
   }
 
+  &__queue {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 100px;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
   &__frame,
   &__placeholder {
     display: block;
@@ -12295,5 +12307,91 @@ noscript {
     text-align: start;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+}
+
+
+.deck-video-player--wide {
+  .deck-video-player__body {
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .deck-video-player__frame,
+  .deck-video-player__placeholder {
+    grid-area: 1 / 1;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    aspect-ratio: auto;
+  }
+
+  .deck-video-player__toolbar {
+    grid-area: 2 / 1;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .deck-video-player__queue {
+    grid-area: 1 / 1;
+    justify-self: end;
+    align-self: stretch;
+    z-index: 2;
+    width: clamp(320px, 30%, 480px);
+    min-height: 0;
+    max-width: calc(100% - 16px);
+    margin: 8px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--color-bg-primary) 93%, transparent);
+    box-shadow: 0 4px 20px #0006;
+    overflow: hidden;
+  }
+
+  .deck-video-player__form,
+  .deck-video-player__series {
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .deck-video-player__form {
+    > button:nth-child(-n+2) {
+      flex: 1 1 calc(50% - 3px);
+    }
+
+    textarea {
+      flex: 1 1 calc(100% - 80px);
+    }
+  }
+
+  .deck-video-player__series > button:first-child {
+    flex: 1 1 100%;
+  }
+
+  .deck-video-player__list {
+    min-height: 0;
+  }
+}
+
+.deck-video-player__toolbar a[data-nico-like-state='pending'] {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.deck-video-player__toolbar a[data-nico-like-state='liked'] {
+  color: #f6b700;
+  border-color: #f6b700;
+
+  &::after {
+    content: ' ✓';
+  }
+}
+
+.deck-video-player__toolbar a[data-nico-like-state='error'] {
+  color: var(--error-value-color, #e66);
+
+  &::after {
+    content: ' !';
   }
 }
