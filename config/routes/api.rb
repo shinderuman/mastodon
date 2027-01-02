@@ -370,6 +370,11 @@ namespace :api, format: false do
 
   namespace :web do
     get 'deck_video_metadata/:provider/:id', to: 'deck_video_metadata#show'
+    get 'deck_niconico', to: 'deck_niconico_credentials#show'
+    post 'deck_niconico/pair', to: 'deck_niconico_credentials#pair'
+    post 'deck_niconico/connect', to: 'deck_niconico_credentials#connect'
+    delete 'deck_niconico', to: 'deck_niconico_credentials#disconnect'
+    post 'deck_niconico/like', to: 'deck_niconico_credentials#like'
     resource :settings, only: [:update]
     get 'tag_timelines/:column_uuid/statuses/:id', to: 'private_tag_timelines#show_status', as: :private_tag_status
     get 'tag_timelines/:column_uuid/media/:id/:style', to: 'private_tag_media#show', as: :private_tag_media

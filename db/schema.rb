@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2027_01_01_201500) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_02_160000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -511,6 +511,17 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_201500) do
     t.text "phrase", default: "", null: false
     t.datetime "updated_at", precision: nil, null: false
     t.index ["account_id"], name: "index_custom_filters_on_account_id"
+  end
+
+  create_table "deck_niconico_credentials", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.text "session_secret"
+    t.string "pairing_token_digest"
+    t.datetime "pairing_expires_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["pairing_token_digest"], name: "index_deck_niconico_credentials_on_pairing_token_digest", unique: true
+    t.index ["user_id"], name: "index_deck_niconico_credentials_on_user_id", unique: true
   end
 
   create_table "domain_allows", force: :cascade do |t|
@@ -1820,6 +1831,7 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_201500) do
   add_foreign_key "custom_filter_statuses", "custom_filters", on_delete: :cascade
   add_foreign_key "custom_filter_statuses", "statuses", on_delete: :cascade
   add_foreign_key "custom_filters", "accounts", on_delete: :cascade
+  add_foreign_key "deck_niconico_credentials", "users", on_delete: :cascade
   add_foreign_key "domain_allows", "moderation_subscriptions", on_delete: :nullify
   add_foreign_key "domain_blocks", "moderation_subscriptions", on_delete: :nullify
   add_foreign_key "email_domain_blocks", "email_domain_blocks", column: "parent_id", on_delete: :cascade

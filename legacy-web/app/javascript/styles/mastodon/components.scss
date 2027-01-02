@@ -12374,21 +12374,23 @@ noscript {
   }
 }
 
-.deck-video-player__toolbar a[data-nico-like-state='pending'] {
+.deck-video-player__toolbar button[data-nico-like-state='pending'] {
   opacity: 0.7;
   cursor: wait;
 }
 
-.deck-video-player__toolbar a[data-nico-like-state='liked'] {
+.deck-video-player__toolbar button[data-nico-like-state='liked'] {
   color: #f6b700;
   border-color: #f6b700;
+  opacity: 1;
 
   &::after {
     content: ' ✓';
   }
 }
 
-.deck-video-player__toolbar a[data-nico-like-state='error'] {
+.deck-video-player__toolbar button[data-nico-like-state='error'],
+.deck-video-player__toolbar button[data-nico-like-state='auth'] {
   color: var(--error-value-color, #e66);
 
   &::after {
