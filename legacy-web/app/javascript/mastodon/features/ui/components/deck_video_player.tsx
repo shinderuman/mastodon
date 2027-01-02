@@ -49,8 +49,14 @@ export const DeckVideoPlayer: React.FC<{
   );
   const loading = seriesRequest !== null;
   const [menuOpen, setMenuOpen] = useState(false);
-  const [queueOpen, setQueueOpen] = useState(true);
+  const [queueOpen, setQueueOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!wide || !open) {
+      setQueueOpen(false);
+      setMenuOpen(false);
+    }
+  }, [wide, open]);
   const dragging = useRef<string | null>(null);
   const draggingSeries = useRef<string | null>(null);
   const attemptedTitles = useRef(new Set<string>());
